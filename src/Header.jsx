@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import "./Header.css";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import i18n from "i18next";
+import { useAuth } from "./context/AuthContext";
+import { getAllCourses } from "./services/api";
 
 /**
  * Static catalogue of courses available for autocomplete search recommendations.
@@ -50,6 +52,9 @@ function Header() {
   // Translation hook for internationalization (i18n) strings
   const { t } = useTranslation();
 
+  // Shared authentication state
+  const { isAuthenticated, user, logout } = useAuth();
+
   /* ─────────────────────────────────────────────────────────────
      1. INTERNATIONALIZATION (i18n) & LOCALIZATION
      ───────────────────────────────────────────────────────────── */
@@ -70,9 +75,14 @@ function Header() {
      2. ROUTE & LAYOUT FLAGS
      ───────────────────────────────────────────────────────────── */
 
-  // Flag determining if the user is currently viewing the home/landing page
-  const isLandingPage =
-    location.pathname === "/" || location.pathname === "/LandingPage";
+  const showGuestHeader = !isAuthenticated;
+
+  const handleLogout = () => {
+    logout();
+    setIsOpen(false);
+    setMobileOpen(false);
+    Navigate("/");
+  };
 
   /* ─────────────────────────────────────────────────────────────
      3. DARK MODE OBSERVER
@@ -123,12 +133,47 @@ function Header() {
   // Index of the currently highlighted search result item (for keyboard navigation)
   const [activeIndex, setActiveIndex] = useState(-1);
 
+  // Live API search results (falls back to static COURSES when backend is unreachable)
+  const [apiResults, setApiResults] = useState(null);
+
+  useEffect(() => {
+    const query = search.trim();
+    if (!query) return undefined;
+
+    let active = true;
+    const timer = setTimeout(() => {
+      getAllCourses({ search: query, limit: 8 })
+        .then((res) => {
+          if (active && Array.isArray(res?.data)) {
+            setApiResults(
+              res.data.map((c) => ({
+                _id: c._id,
+                title: c.title,
+                route: "/Explore/Course",
+                course: c,
+              }))
+            );
+          }
+        })
+        .catch(() => {
+          if (active) setApiResults(null);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
   // Filtered array of up to 8 matching course recommendations based on user input
   const filteredCourses =
     search.trim().length > 0
-      ? COURSES.filter((course) =>
-          course.title.toLowerCase().includes(search.trim().toLowerCase())
-        ).slice(0, 8)
+      ? apiResults !== null
+        ? apiResults
+        : COURSES.filter((course) =>
+            course.title.toLowerCase().includes(search.trim().toLowerCase())
+          ).slice(0, 8)
       : [];
 
   /** Opens autocomplete dropdown when input gains focus if query exists */
@@ -140,6 +185,7 @@ function Header() {
   const handleSearchChange = (e) => {
     const value = e.target.value;
     setSearch(value);
+    if (!value.trim()) setApiResults(null);
     setShowDropdown(value.trim().length > 0);
     setActiveIndex(-1);
   };
@@ -151,6 +197,20 @@ function Header() {
    * - Escape: Dismisses the autocomplete dropdown
    */
   const handleSearchKeyDown = (e) => {
+    if (e.key === "Escape") {
+      setShowDropdown(false);
+      setActiveIndex(-1);
+      return;
+    }
+
+    if (e.key === "Enter" && activeIndex < 0 && search.trim().length > 0) {
+      e.preventDefault();
+      Navigate("/Explore", { state: { search: search.trim() } });
+      setShowDropdown(false);
+      setActiveIndex(-1);
+      return;
+    }
+
     if (!showDropdown || filteredCourses.length === 0) return;
 
     if (e.key === "ArrowDown") {
@@ -163,16 +223,20 @@ function Header() {
       e.preventDefault();
       const course = filteredCourses[activeIndex];
       handleCourseSelect(course);
-    } else if (e.key === "Escape") {
-      setShowDropdown(false);
-      setActiveIndex(-1);
     }
   };
 
   /** Directs user to the selected course page and resets search input state */
   const handleCourseSelect = (course) => {
-    Navigate(course.route, { state: { query: course.title } });
+    Navigate(course.route, {
+      state: {
+        query: course.title,
+        course: course.course || undefined,
+        courseId: course._id || undefined,
+      },
+    });
     setSearch("");
+    setApiResults(null);
     setShowDropdown(false);
     setActiveIndex(-1);
   };
@@ -323,26 +387,26 @@ function Header() {
 
         {/* ── Left Group: Brand Logo & Nav Links ─────────────────── */}
         <div className="header-left-group">
-          {/* Logo element with click redirect to Landing Page */}
-          <div className="header-logo" onClick={() => Navigate("/LandingPage")}>
+          {/* Logo element with click redirect to Home */}
+          <div className="header-logo" onClick={() => Navigate("/")}>
             <span className="header-logo-text">Learnova</span>
           </div>
 
           {/* Desktop Navigation Links */}
           <nav className="header-nav-links">
-            <a
-              href="/Explore"
+            <Link
+              to="/Explore"
               className={location.pathname === "/Explore" ? "header-active" : ""}
             >
               {t("setting.explore", "Explore")}
-            </a>
-            {!isLandingPage && (
-              <a
-                href="/My Learning"
+            </Link>
+            {!showGuestHeader && (
+              <Link
+                to="/My Learning"
                 className={location.pathname === "/My Learning" ? "header-active" : ""}
               >
                 {t("setting.my_learning", "My Learning")}
-              </a>
+              </Link>
             )}
           </nav>
         </div>
@@ -422,8 +486,8 @@ function Header() {
         {/* ── Right Group: Authentication Buttons or Account & Notifications ── */}
         <div className="header-right">
 
-          {/* Render Log In / Sign Up buttons when on Landing Page */}
-          {isLandingPage ? (
+          {/* Render Log In / Sign Up buttons when unauthenticated */}
+          {showGuestHeader ? (
             <div className="header-auth-buttons">
               <button className="header-log-in" onClick={() => Navigate("/log_in")}>
                 {t("setting.log_in", "Log In")}
@@ -466,7 +530,7 @@ function Header() {
                   <img
                     src={
                       isDarkMode
-                        ? "photo_icons/account_white.png"
+                        ? "/photo_icons/account_white.png"
                         : "/photo_icons/account.png"
                     }
                     alt="Account"
@@ -500,7 +564,7 @@ function Header() {
                     <li role="menuitem" onClick={() => Navigate("/FAQ")}>
                       {t("setting.help_center", "Help Center")}
                     </li>
-                    <li role="menuitem" className="header-menu-logout" onClick={() => Navigate("/log_in")}>
+                    <li role="menuitem" className="header-menu-logout" onClick={handleLogout}>
                       {t("setting.logout", "Logout")}
                     </li>
                   </ul>
@@ -665,15 +729,15 @@ function Header() {
       {/* ── Mobile Navigation Drawer ───────────────────────────────── */}
       <div className={`header-mobile-nav ${mobileOpen ? "header-is-open" : ""}`} aria-hidden={!mobileOpen}>
         <nav>
-          <a href="/Explore" onClick={() => setMobileOpen(false)}>
+          <Link to="/Explore" onClick={() => setMobileOpen(false)}>
             {t("setting.explore", "Explore")}
-          </a>
-          {!isLandingPage && (
-            <a href="/My Learning" onClick={() => setMobileOpen(false)}>
+          </Link>
+          {!showGuestHeader && (
+            <Link to="/My Learning" onClick={() => setMobileOpen(false)}>
               {t("setting.my_learning", "My Learning")}
-            </a>
+            </Link>
           )}
-          {isLandingPage ? (
+          {showGuestHeader ? (
             <div className="header-mobile-auth">
               <button className="header-log-in" onClick={() => { Navigate("/log_in"); setMobileOpen(false); }}>
                 {t("setting.log_in", "Log In")}
@@ -684,12 +748,20 @@ function Header() {
             </div>
           ) : (
             <>
-              <a href="/Setting/Profile" onClick={() => setMobileOpen(false)}>
+              <Link to="/Setting/Profile" onClick={() => setMobileOpen(false)}>
                 {t("setting.profile", "Profile")}
-              </a>
-              <a href="/Setting/Profile" onClick={() => setMobileOpen(false)}>
+              </Link>
+              <Link to="/Setting/Profile" onClick={() => setMobileOpen(false)}>
                 {t("setting.settings", "Settings")}
-              </a>
+              </Link>
+              <button
+                type="button"
+                className="header-log-in"
+                onClick={handleLogout}
+                style={{ marginTop: "8px", width: "100%" }}
+              >
+                {t("setting.logout", "Logout")}
+              </button>
             </>
           )}
         </nav>

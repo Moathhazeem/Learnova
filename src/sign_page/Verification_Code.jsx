@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { forgotPassword, verifyResetCode } from "../services/api";
 import "./Verification_Code.css";
 
 const RESEND_SECONDS = 120;
@@ -25,20 +26,15 @@ function VerificationCode() {
             return;
         }
         try {
-            const response = await fetch("http://localhost:5000/api/auth/verify-code", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, code: fullCode })
-            });
-            const data = await response.json();
-            if (response.ok && data.success) {
+            const data = await verifyResetCode({ email, code: fullCode });
+            if (data?.success) {
                 setCodeSuccess("Code verified! Redirecting…");
-                setTimeout(() => { navigate("/Create_new_pas", { state: { email, code: fullCode } }) }, 1500);
+                setTimeout(() => { navigate("/Create_new_pas", { state: { email, code: fullCode } }) }, 1200);
             } else {
-                setCodeError(data.message || "The code you entered is incorrect. Please try again.");
+                setCodeError(data?.message || "The code you entered is incorrect. Please try again.");
             }
         } catch (error) {
-            setCodeError("Network error. Please try again later.");
+            setCodeError(error.response?.data?.message || "Network error. Please try again later.");
         }
     }
 
@@ -49,14 +45,20 @@ function VerificationCode() {
         return () => clearTimeout(id);
     }, [timer]);
 
-    const handleResend = () => {
-        if (!canResend) return;
+    const handleResend = async () => {
+        if (!canResend || !email) return;
         setCode(["", "", "", "", "", ""]);
         setCodeError("");
         setCodeSuccess("");
-        setTimer(RESEND_SECONDS);
-        setCanResend(false);
-        inputRefs.current[0]?.focus();
+        try {
+            await forgotPassword(email);
+            setCodeSuccess("A new verification code has been sent.");
+            setTimer(RESEND_SECONDS);
+            setCanResend(false);
+            inputRefs.current[0]?.focus();
+        } catch (error) {
+            setCodeError(error.response?.data?.message || "Failed to resend code. Please try again.");
+        }
     };
 
     const goToLogin = () => navigate("/log_in");

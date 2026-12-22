@@ -151,11 +151,18 @@ function CreateNewPas() {
             return;
         }
 
+        const resetCode = location.state?.code || queryParams.get("code") || "";
+        if (!resetCode) {
+            setConfError("Verification code missing. Please verify your email code again.");
+            return;
+        }
+
         setLoading(true);
 
         try {
             const data = await resetPassword({
                 email: savedEmail,
+                code: resetCode,
                 newPassword: trimPass,
                 confirmPassword: trimConf,
             });

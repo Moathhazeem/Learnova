@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { forgotPassword } from "../services/api";
 import "./Forgot_pas.css";
 
 /**
@@ -34,12 +34,13 @@ function ForgotPassword() {
 
     const handleResetPassword = async (email) => {
         try {
-            const response = await axios.post('http://localhost:5000/api/auth/forgot-password', { email });
-            if (response.data.success) {
-                navigate("/check_email", { state: { email: email } });
-                setEmailSuccess(response.data.message || "Email is valid");
+            const data = await forgotPassword(email);
+            if (data?.success) {
+                localStorage.setItem("resetEmail", email);
+                setEmailSuccess(data.message || "Verification code sent.");
+                navigate("/check_email", { state: { email } });
             } else {
-                setEmailError(response.data.message || "Something went wrong");
+                setEmailError(data?.message || "Something went wrong");
             }
         } catch (error) {
             console.error('Connection error:', error);
@@ -64,12 +65,14 @@ function ForgotPassword() {
         const email = e.target.email.value;
 
         // Validation logic
-        if (email.trim() === "") {
+        const trimmed = email.trim();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (trimmed === "") {
             setEmailError("Please fill in this field.");
-        } else if (!email.trim().includes("@gmail.com")) {
-            setEmailError("Email must contain @gmail.com");
+        } else if (!emailRegex.test(trimmed)) {
+            setEmailError("Please enter a valid email address.");
         } else {
-            await handleResetPassword(email.trim());
+            await handleResetPassword(trimmed);
         }
     };
 

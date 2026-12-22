@@ -1,126 +1,118 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import axios from "axios";
+import { BookOpen, Play, ChevronRight } from "lucide-react";
+import { useAuth } from "./context/AuthContext";
 import {
-    BookOpen,
-    Play,
-    ChevronRight,
-    CircleDollarSign,
-    Clock,
-    SlidersHorizontal,
-    Star,
-    Loader2,
-    AlertCircle,
-    Inbox
-} from "lucide-react";
+    getAllCourses,
+    getInProgressCourses,
+    getAIRecommendations,
+    updateCourseProgress,
+} from "./services/api";
+import CourseCard, { resolveImageUrl } from "./components/CourseCard";
+import ProgressBar from "./components/ProgressBar";
+import Toast from "./components/Toast";
+import { LoadingState, ErrorMessage, EmptyState } from "./components/UIStates";
 import "./Home.css";
 
-function Home() {
-    // Current user resolution from localStorage
-    const savedUser = (() => {
-        try {
-            return JSON.parse(localStorage.getItem("user") || "{}");
-        } catch {
-            return {};
-        }
-    })();
-    const userId = savedUser.id || savedUser._id || "671800000000000000000001";
-    const userName = savedUser.firstName || "Learner";
+const CATEGORIES = [
+    { name: "Healthcare", white: "/photo_icons/heart-health-white.png", blue: "/photo_icons/heart-health-blue.png" },
+    { name: "Computer Science", white: "/photo_icons/Computer-science-white.png", blue: "/photo_icons/Computer-science-blue.png" },
+    { name: "Data Science", white: "/photo_icons/data-science-white.png", blue: "/photo_icons/data-science-blue.png" },
+    { name: "Artificial Intelligence", white: "/photo_icons/artificial-intelligence-white.png", blue: "/photo_icons/artificial-intelligence-blue.png" },
+    { name: "Business", white: "/photo_icons/Business-white.png", blue: "/photo_icons/Business-blue.png" },
+];
 
-    // In-progress courses & active course state
-    const [inProgressList, setInProgressList] = useState([]);
+function Home() {
+    const { user } = useAuth();
+    const navigate = useNavigate();
+
+    const userId = user?.id || user?._id || null;
+    const userName = user?.firstName || "Learner";
+
+    // In-progress course state
     const [activeCourse, setActiveCourse] = useState(null);
     const [progress, setProgress] = useState(0);
     const [timeLeft, setTimeLeft] = useState("0h left");
     const [loadingCourses, setLoadingCourses] = useState(true);
     const [errorCourses, setErrorCourses] = useState(null);
 
-    // Dynamic backend courses state
+    // Recommended / catalog courses state
     const [courses, setCourses] = useState([]);
     const [loadingRecs, setLoadingRecs] = useState(true);
     const [errorRecs, setErrorRecs] = useState(null);
 
-    // Toast notices & hover state
+    // UI feedback
     const [notice, setNotice] = useState(null);
-    const [image, setImage] = useState(null);
+    const [hoveredCat, setHoveredCat] = useState(null);
 
-    const navigate = useNavigate();
-
-    // 1. Fetch courses dynamically from the backend on load
-    useEffect(() => {
-        let isMounted = true;
-
-        const fetchCourses = async () => {
-            try {
-                setLoadingRecs(true);
-                setErrorRecs(null);
-                const response = await axios.get("http://localhost:5000/api/courses");
-                if (isMounted) {
-                    setCourses(response.data.data || []);
+    const loadDashboardData = useCallback(async () => {
+        setLoadingRecs(true);
+        setErrorRecs(null);
+        try {
+            if (userId) {
+                const recRes = await getAIRecommendations(userId);
+                const recData = recRes?.data || [];
+                if (recData.length > 0) {
+                    setCourses(recData);
+                } else {
+                    const allRes = await getAllCourses({ limit: 8 });
+                    setCourses(allRes?.data || []);
                 }
-            } catch (err) {
-                console.error("Error fetching courses:", err);
-                if (isMounted) {
-                    setErrorRecs(err.response?.data?.message || "Failed to load courses. Please try again.");
-                }
-            } finally {
-                if (isMounted) {
-                    setLoadingRecs(false);
-                }
+            } else {
+                const allRes = await getAllCourses({ limit: 8 });
+                setCourses(allRes?.data || []);
             }
-        };
+        } catch (err) {
+            console.error("Error fetching courses:", err);
+            setErrorRecs(err.response?.data?.message || "Failed to load recommended courses.");
+        } finally {
+            setLoadingRecs(false);
+        }
 
-        const fetchInProgress = async () => {
-            try {
-                setLoadingCourses(true);
-                setErrorCourses(null);
-                const response = await axios.get(`http://localhost:5000/api/courses/in-progress/${userId}`);
-                if (isMounted) {
-                    const enrollments = response.data.data || [];
-                    setInProgressList(enrollments);
-                    if (enrollments.length > 0) {
-                        const firstItem = enrollments[0];
-                        setActiveCourse(firstItem.course || firstItem);
-                        setProgress(firstItem.progressPercentage ?? 0);
-                        setTimeLeft(firstItem.timeLeft || "In progress");
-                    } else {
-                        setActiveCourse(null);
-                    }
-                }
-            } catch (err) {
-                console.error("Error fetching in-progress courses:", err);
-                if (isMounted) {
-                    setErrorCourses("Unable to load in-progress courses.");
-                }
-            } finally {
-                if (isMounted) {
-                    setLoadingCourses(false);
-                }
+        if (!userId) {
+            setActiveCourse(null);
+            setLoadingCourses(false);
+            return;
+        }
+
+        setLoadingCourses(true);
+        setErrorCourses(null);
+        try {
+            const response = await getInProgressCourses(userId);
+            const enrollments = response?.data || [];
+            if (enrollments.length > 0) {
+                const firstItem = enrollments[0];
+                setActiveCourse(firstItem.course || firstItem);
+                setProgress(firstItem.progressPercentage ?? 0);
+                setTimeLeft(firstItem.timeLeft || "In progress");
+            } else {
+                setActiveCourse(null);
             }
-        };
-
-        fetchCourses();
-        fetchInProgress();
-
-        return () => {
-            isMounted = false;
-        };
+        } catch (err) {
+            console.error("Error fetching in-progress courses:", err);
+            setErrorCourses("Unable to load your in-progress courses.");
+        } finally {
+            setLoadingCourses(false);
+        }
     }, [userId]);
 
-    // Handle course progress update
+    useEffect(() => {
+        loadDashboardData();
+    }, [loadDashboardData]);
+
     const handleProgressIncrement = async (e) => {
         e.stopPropagation();
-        if (!activeCourse?._id) return;
+        if (!activeCourse?._id || !userId) return;
 
         const nextVal = Math.min(progress + 10, 100);
         const updatedTimeLeft = nextVal >= 100 ? "Completed" : "5h 45m left";
 
         try {
-            await axios.post("http://localhost:5000/api/courses/progress/update", {
+            await updateCourseProgress({
                 userId,
                 courseId: activeCourse._id,
                 progressPercentage: nextVal,
-                timeLeft: updatedTimeLeft
+                timeLeft: updatedTimeLeft,
             });
             setProgress(nextVal);
             setTimeLeft(updatedTimeLeft);
@@ -133,50 +125,15 @@ function Home() {
         }
     };
 
-    const handleClick = () => {
-        navigate('/course_start');
-    };
-
-    const categories = [
-        { name: "Healthcare", white: "/photo_icons/heart-health-white.png", blue: "/photo_icons/heart-health-blue.png" },
-        { name: "Computer Science", white: "/photo_icons/Computer-science-white.png", blue: "/photo_icons/Computer-science-blue.png" },
-        { name: "Data Science", white: "/photo_icons/data-science-white.png", blue: "/photo_icons/data-science-blue.png" },
-        { name: "Artificial Intelligence", white: "/photo_icons/artificial-intelligence-white.png", blue: "/photo_icons/artificial-intelligence-blue.png" },
-        { name: "Business", white: "/photo_icons/Business-white.png", blue: "/photo_icons/Business-blue.png" },
-    ];
-
-    const PLACEHOLDER = "/Photo/Adobe Illustrator logo design.png";
-
-    const getImageUrl = (path, fallback = PLACEHOLDER) => {
-        if (!path) return fallback;
-        // Absolute URLs (e.g. Cloudinary, S3) → use as-is
-        if (path.startsWith("http://") || path.startsWith("https://")) return path;
-        // Local paths → served by Vite from the public/ folder at the root
-        return path.startsWith("/") ? path : `/${path}`;
+    const handleOpenCourse = (course) => {
+        navigate("/Explore/Course", { state: { course, courseId: course?._id } });
     };
 
     return (
         <div className="home-container">
+            <Toast notice={notice} />
 
-            {/* Notice / Feedback Toast */}
-            {notice && (
-                <div style={{
-                    position: "fixed",
-                    top: "20px",
-                    right: "20px",
-                    zIndex: 9999,
-                    padding: "12px 20px",
-                    borderRadius: "8px",
-                    color: "#fff",
-                    backgroundColor: notice.type === "success" ? "#16a34a" : "#dc2626",
-                    boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                    fontWeight: 500
-                }}>
-                    {notice.text}
-                </div>
-            )}
-
-            {/* ---------------- 1. DASHBOARD WELCOME HEADER ---------------- */}
+            {/* 1. DASHBOARD WELCOME HEADER */}
             <div className="home-welcome-section">
                 <div className="welcome-text-block">
                     <p className="welcome-eyebrow">Your learning dashboard</p>
@@ -187,80 +144,68 @@ function Home() {
                 </div>
             </div>
 
-            {/* ---------------- 2. IN PROGRESS COURSE SECTION ---------------- */}
+            {/* 2. CONTINUE LEARNING / IN PROGRESS */}
             <section className="in-progress-section">
                 <div className="section-title">
                     <span className="section-icon-wrap">
                         <BookOpen size={20} strokeWidth={2.25} />
                     </span>
-                    <h2>In progress</h2>
+                    <h2>Continue Learning</h2>
                 </div>
 
                 {loadingCourses ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "24px", color: "#64748b" }}>
-                        <Loader2 className="animate-spin" size={20} />
-                        <span>Loading active courses...</span>
-                    </div>
+                    <LoadingState message="Loading active courses..." />
                 ) : errorCourses ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "20px", color: "#dc2626", backgroundColor: "#fef2f2", borderRadius: "8px" }}>
-                        <AlertCircle size={20} />
-                        <span>{errorCourses}</span>
-                    </div>
+                    <ErrorMessage message={errorCourses} onRetry={loadDashboardData} />
                 ) : activeCourse ? (
-                    <article className="progress-card" onClick={handleClick}>
+                    <article
+                        className="progress-card"
+                        onClick={() => navigate("/Course_start", { state: { course: activeCourse } })}
+                    >
                         <div className="progress-card-image">
                             <img
-                                src={getImageUrl(activeCourse?.image || activeCourse?.thumbnail)}
+                                src={resolveImageUrl(activeCourse?.image || activeCourse?.thumbnail)}
                                 alt={activeCourse?.title || "Course thumbnail"}
-                                onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = PLACEHOLDER; }}
+                                onError={(e) => {
+                                    e.currentTarget.onerror = null;
+                                    e.currentTarget.src = "/Photo/Adobe Illustrator logo design.png";
+                                }}
                             />
                             <span className="progress-card-badge">
-                                {activeCourse?.category || "Graphic Design"}
+                                {activeCourse?.category || "Design"}
                             </span>
                         </div>
 
                         <div className="progress-card-info">
                             <div className="info-top">
                                 <span className="learning-label">Continue learning</span>
-                                <div style={{ display: "flex", gap: "8px" }}>
-                                    <button
-                                        type="button"
-                                        className="play-button"
-                                        aria-label="Update progress (+10%)"
-                                        title="Simulate course progress"
-                                        onClick={handleProgressIncrement}
-                                    >
-                                        <Play size={16} fill="currentColor" strokeWidth={0} />
-                                    </button>
-                                </div>
+                                <button
+                                    type="button"
+                                    className="play-button"
+                                    aria-label="Update progress (+10%)"
+                                    title="Mark +10% progress"
+                                    onClick={handleProgressIncrement}
+                                >
+                                    <Play size={16} fill="currentColor" strokeWidth={0} />
+                                </button>
                             </div>
                             <h3 className="course-title">
-                                {activeCourse?.title || "Adobe Illustrator - logos design"}
+                                {activeCourse?.title || "Active Course"}
                             </h3>
 
-                            <div className="progress-details">
-                                <div className="progress-stats">
-                                    <span><strong>{progress}%</strong> complete</span>
-                                    <span>{timeLeft}</span>
-                                </div>
-                                <div className="progress-bar-container">
-                                    <div
-                                        className="progress-bar-fill"
-                                        style={{ width: `${progress}%` }}
-                                    />
-                                </div>
-                            </div>
+                            <ProgressBar value={progress} label={timeLeft} />
                         </div>
                     </article>
                 ) : (
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "24px", color: "#64748b", border: "1px dashed #cbd5e1", borderRadius: "8px", backgroundColor: "#f8fafc" }}>
-                        <Inbox size={22} />
-                        <span>No courses in progress yet. Explore our course recommendations below to start learning!</span>
-                    </div>
+                    <EmptyState
+                        message="No courses in progress yet. Explore our recommendations below to start learning!"
+                        actionLabel="Explore Courses"
+                        onAction={() => navigate("/Explore")}
+                    />
                 )}
             </section>
 
-            {/* ---------------- 3. CATEGORIES EXPLORATION SECTION ---------------- */}
+            {/* 3. EXPLORE CATEGORIES */}
             <section className="explore-section">
                 <div className="section-header">
                     <h2>Explore Categories</h2>
@@ -271,16 +216,21 @@ function Home() {
                 </div>
 
                 <div className="categories-grid">
-                    {categories.map((cat, index) => (
+                    {CATEGORIES.map((cat, index) => (
                         <button
-                            key={index}
+                            key={cat.name}
                             type="button"
-                            className={`category-tag ${image === index ? "is-hovered" : ""}`}
-                            onMouseEnter={() => setImage(index)}
-                            onMouseLeave={() => setImage(null)}
+                            className={`category-tag ${hoveredCat === index ? "is-hovered" : ""}`}
+                            onMouseEnter={() => setHoveredCat(index)}
+                            onMouseLeave={() => setHoveredCat(null)}
+                            onClick={() => navigate("/Explore", { state: { category: cat.name } })}
                         >
                             <span className="category-tag-icon">
-                                <img src={image === index ? cat.white : cat.blue} alt="" aria-hidden="true" />
+                                <img
+                                    src={hoveredCat === index ? cat.white : cat.blue}
+                                    alt=""
+                                    aria-hidden="true"
+                                />
                             </span>
                             <span>{cat.name}</span>
                         </button>
@@ -288,7 +238,7 @@ function Home() {
                 </div>
             </section>
 
-            {/* ---------------- 4. RECOMMENDED COURSES SECTION (DYNAMIC BACKEND DATA) ---------------- */}
+            {/* 4. RECOMMENDED COURSES */}
             <section className="recommended-section">
                 <div className="section-header">
                     <h2>Recommended for You</h2>
@@ -299,86 +249,25 @@ function Home() {
                 </div>
 
                 {loadingRecs ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "24px", color: "#64748b" }}>
-                        <Loader2 className="animate-spin" size={20} />
-                        <span>Loading recommendations...</span>
-                    </div>
+                    <LoadingState message="Loading recommendations..." />
                 ) : errorRecs ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "20px", color: "#dc2626", backgroundColor: "#fef2f2", borderRadius: "8px" }}>
-                        <AlertCircle size={20} />
-                        <span>{errorRecs}</span>
-                    </div>
+                    <ErrorMessage message={errorRecs} onRetry={loadDashboardData} />
                 ) : courses.length === 0 ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "24px", color: "#64748b", border: "1px dashed #cbd5e1", borderRadius: "8px" }}>
-                        <Inbox size={22} />
-                        <span>No courses available currently.</span>
-                    </div>
+                    <EmptyState
+                        message="No courses available currently."
+                        actionLabel="Browse Catalog"
+                        onAction={() => navigate("/Explore")}
+                    />
                 ) : (
                     <div className="courses-container">
-                        {courses.map((course, index) => {
-                            const courseTitle = course.title;
-                            const courseImg = getImageUrl(course.image || course.thumbnail, "/Photo/Adobe Illustrator logo design.png");
-                            const coursePrice = typeof course.price === "number" ? `$${course.price}` : (course.price || "$0");
-                            const courseDuration = course.duration || "N/A";
-                            const courseLevel = course.level || "Beginner";
-                            const instructorName = course.instructor?.name || "Learnova Expert";
-                            const instructorImg = getImageUrl(course.instructor?.avatar, "/Photo/Dimitri Abdelhak.png");
-                            const courseRating = course.rating !== undefined ? Number(course.rating).toFixed(1) : "5.0";
-
-                            return (
-                                <div
-                                    key={course._id || index}
-                                    className="home-course-item"
-                                    onClick={() => navigate('/Explore/Course')}
-                                >
-                                    {/* Course Thumbnail */}
-                                    <div className="course-item-image">
-                                        <img
-                                            src={courseImg}
-                                            alt={courseTitle}
-                                            onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = PLACEHOLDER; }}
-                                        />
-                                    </div>
-
-                                    {/* Course Content Information */}
-                                    <div className="course-info">
-                                        <h3 className="course-title">{courseTitle}</h3>
-
-                                        {/* Price, Duration, Level Metadata Row */}
-                                        <div className="course-info-PRL">
-                                            <div className="course-info-PRL-item">
-                                                <CircleDollarSign size={16} />
-                                                <p className="course-price">{coursePrice}</p>
-                                            </div>
-                                            <div className="course-info-PRL-item">
-                                                <Clock size={16} />
-                                                <p className="course-duration">{courseDuration}</p>
-                                            </div>
-                                            <div className="course-info-PRL-item">
-                                                <SlidersHorizontal size={16} />
-                                                <p className="course-level">{courseLevel}</p>
-                                            </div>
-                                        </div>
-
-                                        {/* Instructor Profile & Course Rating Row */}
-                                        <div className="course-info-IR">
-                                            <div className="course-info-IR-item">
-                                                <img
-                                                    src={instructorImg}
-                                                    alt="instructor"
-                                                    onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = PLACEHOLDER; }}
-                                                />
-                                                <p className="course-instructor">{instructorName}</p>
-                                            </div>
-                                            <div className="course-info-IR-item">
-                                                <Star size={16} fill="#ffc107" stroke="#ffc107" />
-                                                <p className="course-rating">{courseRating}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            );
-                        })}
+                        {courses.map((course, index) => (
+                            <CourseCard
+                                key={course._id || index}
+                                course={course}
+                                className="home-course-item"
+                                onClick={() => handleOpenCourse(course)}
+                            />
+                        ))}
                     </div>
                 )}
             </section>

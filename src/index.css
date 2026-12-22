@@ -18,10 +18,10 @@
 /* ─── Design Tokens — Light ────────────────────────────────── */
 :root {
   /* Brand */
-  --brand: #0089EA;
-  --brand-dark: #006fbb;
+  --brand: #0789E5;
+  --brand-dark: #0670bd;
   --brand-light: #e8f4fd;
-  --brand-glow: rgba(0, 137, 234, 0.25);
+  --brand-glow: rgba(7, 137, 229, 0.25);
 
   /* Backgrounds */
   --bg: #ffffff;
@@ -69,7 +69,7 @@
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.07);
   --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.09);
   --shadow-lg: 0 8px 40px rgba(0, 0, 0, 0.12);
-  --shadow-brand: 0 4px 20px rgba(0, 137, 234, 0.3);
+  --shadow-brand: 0 4px 20px rgba(7, 137, 229, 0.28);
 
   /* Header */
   --header-bg: #ffffff;
@@ -219,6 +219,17 @@ a {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
   border-radius: var(--radius-sm);
+}
+
+/* ─── Utility — animations ──────────────────────────────────── */
+@keyframes ln-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: ln-spin 0.85s linear infinite;
 }
 
 /* ─── Utility — visually-hidden ─────────────────────────────── */

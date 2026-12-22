@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
 import { Eye, EyeOff, Check, AlertCircle } from 'lucide-react'
 import "./Sign_up.css"
 import { useGoogleLogin } from '@react-oauth/google';
 import FacebookLogin from '@greatsumini/react-facebook-login';
+import api, { signupUser } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 /**
  * ============================================================================
  * SignUp Component
@@ -22,6 +23,7 @@ import FacebookLogin from '@greatsumini/react-facebook-login';
 function SignUp() {
     // React Router navigation hook to programmatically redirect users
     const navigate = useNavigate();
+    const { login } = useAuth();
     const facebookAppId = import.meta.env.VITE_FACEBOOK_CLIENT_ID;
     const handleGoogleSuccess = async (tokenResponse) => {
         try {
@@ -29,45 +31,32 @@ function SignUp() {
                 headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
             });
             const userInfo = await userInfoResponse.json();
-            const res = await fetch('http://localhost:5000/api/auth/google', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', },
-                body: JSON.stringify({
-                    credential: tokenResponse.access_token,
-                    googleId: userInfo.sub,
-                    email: userInfo.email,
-                    firstName: userInfo.given_name || 'Google',
-                    lastName: userInfo.family_name || 'User',
-                }),
+            const res = await api.post('/auth/google', {
+                credential: tokenResponse.access_token,
+                googleId: userInfo.sub,
+                email: userInfo.email,
+                firstName: userInfo.given_name || 'Google',
+                lastName: userInfo.family_name || 'User',
             });
-            const data = await res.json();
-
-            if (res.ok) {
-                localStorage.setItem('user', JSON.stringify(data.user));
-                localStorage.setItem('token', data.token);
-                navigate("/Home");
-            } else {
-                alert(data.message || 'Failed to save data');
-            }
+            login(res.data.token, res.data.user, true);
+            navigate("/");
         } catch (error) {
             console.error('Error during Google Sign-In:', error);
-            alert('Failed to sign in with Google');
+            setServerError(error.response?.data?.message || 'Failed to sign in with Google');
         }
     };
     const handleFacebookSuccess = async (tokenResponse) => {
         try {
-            const res = await axios.post('http://localhost:5000/api/auth/facebook', {
+            const res = await api.post('/auth/facebook', {
                 accessToken: tokenResponse.accessToken
             });
             if (res.data.token) {
-                localStorage.setItem('token', res.data.token);
-                localStorage.setItem('user', JSON.stringify(res.data.user));
-                navigate("/Home");
-
+                login(res.data.token, res.data.user, true);
+                navigate("/");
             }
         } catch (error) {
             console.error('Facebook Auth Error', error.response?.data || error.message);
-            alert(error.response?.data?.message || 'Facebook login failed');
+            setServerError(error.response?.data?.message || 'Facebook login failed');
         }
     };
 
@@ -280,7 +269,7 @@ function SignUp() {
         if (isValid) {
             setIsSubmitting(true);
             try {
-                const res = await axios.post('http://localhost:5000/api/auth/signup', {
+                const data = await signupUser({
                     firstName: firstName.trim(),
                     lastName: lastName.trim(),
                     email: email.trim().toLowerCase(),
@@ -288,10 +277,13 @@ function SignUp() {
                     confirmPassword,
                     phoneNumber: phone.trim(),
                 });
-                setServerSuccess(res.data?.message || "User registered successfully!");
+                if (data?.token && data?.user) {
+                    login(data.token, data.user, true);
+                }
+                setServerSuccess(data?.message || "Account created successfully!");
                 setTimeout(() => {
-                    navigate("/log_in");
-                }, 1500);
+                    navigate(data?.token ? "/" : "/log_in");
+                }, 1200);
             } catch (err) {
                 if (err.response?.data?.message) {
                     setServerError(err.response.data.message);

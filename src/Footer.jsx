@@ -17,7 +17,7 @@ function Footer() {
                 TOP SECTION: Navigation Column Lists & App Store Downloads
                ═══════════════════════════════════════════════════════════════ */}
             <div className="footer-top">
-                
+
                 {/* Main Product / Core Navigation Links */}
                 <ul>
                     <li className="list_title">Learnova</li>
@@ -25,23 +25,23 @@ function Footer() {
                     <li><Link to="/My Learning">My Learning</Link></li>
                     <li><Link to="/Teacher">Teachers</Link></li>
                     <li><Link to="/Contact_us">Contact Us</Link></li>
-                    <li><Link to="/About_us">About Us</Link></li>   
+                    <li><Link to="/About_us">About Us</Link></li>
                 </ul>
 
                 {/* Community & Support Links */}
                 <ul>
                     <li className="list_title">Community</li>
-                    <li><a href="#">Blog</a></li>
-                    <li><a href="#">Partners</a></li>
-                    <li><a href="#">Help Center</a></li>
+                    <li><Link to="/Explore">Blog</Link></li>
+                    <li><Link to="/About_us">Partners</Link></li>
+                    <li><Link to="/FAQ">Help Center</Link></li>
                 </ul>
 
                 {/* Legal & Policy Links */}
                 <ul>
                     <li className="list_title">Legal</li>
                     <li><Link to="/Setting/Privacy">Privacy Policy</Link></li>
-                    <li><a href="#">Terms of Service</a></li>
-                    <li><a href="#">Cookie Settings</a></li>
+                    <li><Link to="/Setting/Privacy">Terms of Service</Link></li>
+                    <li><Link to="/Setting/Preferences">Cookie Settings</Link></li>
                 </ul>
 
                 {/* Mobile Application Store Download Buttons */}
@@ -74,11 +74,11 @@ function Footer() {
                 BOTTOM SECTION: Brand Logo, Copyright & Social Media Links
                ═══════════════════════════════════════════════════════════════ */}
             <div className="footer-bottom">
-                
+
                 {/* Brand Logo & Copyright Information */}
                 <div className="footer-brand-section">
                     <div className="title_footer">Learnova</div>
-                    <div className="documentation">Copyright © 2025 Learnova Inc. All right reserved</div>
+                    <div className="documentation">Copyright © 2026 Learnova Inc. All rights reserved</div>
                 </div>
 
                 {/* Social Media Link Icons */}
@@ -94,4 +94,4 @@ function Footer() {
     );
 }
 
-export default Footer;
+export default Footer;

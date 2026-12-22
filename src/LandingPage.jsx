@@ -1,24 +1,12 @@
-﻿import { useNavigate } from "react-router-dom";
-import { CircleDollarSign, Clock, SlidersHorizontal, Star } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getAllCourses } from "./services/api";
+import CourseCard from "./components/CourseCard";
 import "./LandingPage.css";
 
-// ─── Fallback image (served from Vite public/) ────────────────────────────────
-const PLACEHOLDER = "/Photo/Adobe Illustrator logo design.png";
-
 /**
- * Resolves a local or absolute image path for use in <img> src.
- * Local paths are served by Vite from the public/ folder at the root.
- */
-const getImageUrl = (path) => {
-    if (!path) return PLACEHOLDER;
-    if (path.startsWith("http://") || path.startsWith("https://")) return path;
-    return path.startsWith("/") ? path : `/${path}`;
-};
-
-/**
- * Curated list of featured/promotional courses shown on the marketing landing page.
- * This is intentionally static — it showcases hand-picked courses to visitors
- * before they sign up, and is fully independent from the Home dashboard's API feed.
+ * Curated fallback list shown when the backend is offline or empty,
+ * ensuring the public landing page always looks complete.
  */
 const FEATURED_COURSES = [
     {
@@ -29,7 +17,7 @@ const FEATURED_COURSES = [
         level: "Beginner",
         instructorName: "Dimitri Abdelhak",
         instructorImage: "/Photo/Dimitri Abdelhak.png",
-        rating: "5.0",
+        rating: 5.0,
     },
     {
         image: "/Photo/Adobe Photoshop - Social media designs.png",
@@ -39,7 +27,7 @@ const FEATURED_COURSES = [
         level: "Intermediate",
         instructorName: "Dimitri Abdelhak",
         instructorImage: "/Photo/Dimitri Abdelhak.png",
-        rating: "5.0",
+        rating: 5.0,
     },
     {
         image: "/Photo/Adobe InDesign - Book cover designs.png",
@@ -49,7 +37,7 @@ const FEATURED_COURSES = [
         level: "Advanced",
         instructorName: "Dimitri Abdelhak",
         instructorImage: "/Photo/Dimitri Abdelhak.png",
-        rating: "5.0",
+        rating: 5.0,
     },
     {
         image: "/Photo/figma.jfif",
@@ -59,7 +47,7 @@ const FEATURED_COURSES = [
         level: "Beginner",
         instructorName: "Rawand Issa",
         instructorImage: "/Photo/women_suites_1.jpg",
-        rating: "5.0",
+        rating: 5.0,
     },
     {
         image: "/Photo/UI Design.jfif",
@@ -69,7 +57,7 @@ const FEATURED_COURSES = [
         level: "Advanced",
         instructorName: "Zyad Barzanji",
         instructorImage: "/Photo/man_suites_4.jpg",
-        rating: "4.5",
+        rating: 4.5,
     },
     {
         image: "/Photo/UX design.jfif",
@@ -79,7 +67,7 @@ const FEATURED_COURSES = [
         level: "Advanced",
         instructorName: "Omed Jabar",
         instructorImage: "/Photo/man_suites_5.jpg",
-        rating: "4.5",
+        rating: 4.5,
     },
     {
         image: "/Photo/Adobe_XD.jfif",
@@ -89,29 +77,38 @@ const FEATURED_COURSES = [
         level: "Beginner",
         instructorName: "Zyad Barzanji",
         instructorImage: "/Photo/man_suites_4.jpg",
-        rating: "4.5",
+        rating: 4.5,
     },
 ];
 
 /**
- * LandingPage — Marketing / public-facing page.
- *
- * Shows a hero section, CTA buttons, and a curated static list of featured courses.
- * It does NOT fetch from the backend; it is fully decoupled from Home.jsx, which
- * is the authenticated dashboard responsible for live backend data.
+ * LandingPage — Unauthenticated Home view (`/`).
+ * Displays the hero section, primary CTAs, and Popular Courses
+ * (loads live courses from API with graceful static fallback).
  */
 function LandingPage() {
     const navigate = useNavigate();
+    const [popularCourses, setPopularCourses] = useState(FEATURED_COURSES);
 
-    /** Prevent infinite loop if the placeholder itself fails to load. */
-    const handleImgError = (e) => {
-        e.currentTarget.onerror = null;
-        e.currentTarget.src = PLACEHOLDER;
-    };
+    useEffect(() => {
+        let isMounted = true;
+        getAllCourses({ sort: "popular", limit: 8 })
+            .then((res) => {
+                if (isMounted && Array.isArray(res?.data) && res.data.length > 0) {
+                    setPopularCourses(res.data);
+                }
+            })
+            .catch(() => {
+                // Keep curated fallback silently when backend is unreachable
+            });
+        return () => {
+            isMounted = false;
+        };
+    }, []);
 
     return (
         <div className="landing-page">
-            {/* ─── Hero Header & Description ─── */}
+            {/* Hero Header & Description */}
             <div className="page-content">
                 <h1 className="page-title">
                     Master new skills with <span className="page-title-2">world-class mentors</span>
@@ -122,7 +119,7 @@ function LandingPage() {
                 </p>
             </div>
 
-            {/* ─── CTA Buttons ─── */}
+            {/* CTA Buttons */}
             <div className="auth-buttons">
                 <button className="Started" onClick={() => navigate("/sign_up")}>
                     Get Started For Free
@@ -132,66 +129,21 @@ function LandingPage() {
                 </button>
             </div>
 
-            {/* ─── Featured Courses Showcase ─── */}
-            <div className="popular-courses-section">
+            {/* Popular Courses Showcase */}
+            <section className="popular-courses-section">
                 <h2 className="popular-courses-title">Popular Courses</h2>
 
                 <div className="courses-container">
-                    {FEATURED_COURSES.map((course, index) => (
-                        <div
+                    {popularCourses.map((course, index) => (
+                        <CourseCard
+                            key={course._id || index}
+                            course={course}
                             className="landing-course-item"
-                            key={index}
-                            onClick={() => navigate("/Log_in")}
-                        >
-                            {/* Course Thumbnail */}
-                            <div className="course-item-image">
-                                <img
-                                    src={getImageUrl(course.image)}
-                                    alt={course.title}
-                                    onError={handleImgError}
-                                />
-                            </div>
-
-                            {/* Course Details */}
-                            <div className="course-info">
-                                <h3 className="course-title">{course.title}</h3>
-
-                                {/* Price · Duration · Level */}
-                                <div className="course-info-PRL">
-                                    <div className="course-info-PRL-item">
-                                        <CircleDollarSign size={16} />
-                                        <p className="course-price">{course.price}</p>
-                                    </div>
-                                    <div className="course-info-PRL-item">
-                                        <Clock size={16} />
-                                        <p className="course-duration">{course.duration}</p>
-                                    </div>
-                                    <div className="course-info-PRL-item">
-                                        <SlidersHorizontal size={16} />
-                                        <p className="course-level">{course.level}</p>
-                                    </div>
-                                </div>
-
-                                {/* Instructor · Rating */}
-                                <div className="course-info-IR">
-                                    <div className="course-info-IR-item">
-                                        <img
-                                            src={getImageUrl(course.instructorImage)}
-                                            alt={course.instructorName}
-                                            onError={handleImgError}
-                                        />
-                                        <p className="course-instructor">{course.instructorName}</p>
-                                    </div>
-                                    <div className="course-info-IR-item">
-                                        <Star size={16} fill="#ffc107" stroke="#ffc107" />
-                                        <p className="course-rating">{course.rating}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                            onClick={() => navigate("/Explore/Course", { state: { course, courseId: course?._id } })}
+                        />
                     ))}
                 </div>
-            </div>
+            </section>
         </div>
     );
 }

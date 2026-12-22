@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { GoogleLogin } from '@react-oauth/google';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useGoogleLogin } from '@react-oauth/google';
 import FacebookLogin from '@greatsumini/react-facebook-login';
 import { Eye, EyeOff, Check, AlertCircle } from 'lucide-react';
+import api, { loginUser } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import "./Log_in.css";
 
 /**
@@ -15,65 +15,46 @@ import "./Log_in.css";
  * submission state, and routing to related authentication pages.
  */
 function LogIn() {
+    const { login } = useAuth();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const redirectTo = location.state?.from || "/";
+
     const handleFacebookLogin = async (response) => {
         try {
-            console.log('Facebook response:', response);
-
             if (!response.accessToken) {
                 console.error('No Facebook access token');
                 return;
             }
 
-            const res = await axios.post(
-                'http://localhost:5000/api/auth/facebook',
-                {
-                    accessToken: response.accessToken
-                }
-            );
+            const res = await api.post('/auth/facebook', {
+                accessToken: response.accessToken
+            });
 
-            localStorage.setItem('token', res.data.token);
-            localStorage.setItem(
-                'user',
-                JSON.stringify(res.data.user)
-            );
-
-            navigate('/home');
-
+            login(res.data.token, res.data.user, true);
+            navigate(redirectTo, { replace: true });
         } catch (error) {
-            console.error(
-                'Facebook Login Error:',
-                error.response?.data || error.message
-            );
+            setServerError(error.response?.data?.message || 'Facebook login failed.');
         }
     };
     const handleGoogleLogin = async (response) => {
         try {
-            console.log('Google response:', response);
-
-            const res = await axios.post(
-                'http://localhost:5000/api/auth/google',
-                {
-                    credential: response.access_token,
-                }
-            );
-            localStorage.setItem('token', res.data.token);
-            localStorage.setItem('user', JSON.stringify(res.data.user));
-            navigate('/home');
+            const res = await api.post('/auth/google', {
+                credential: response.access_token,
+            });
+            login(res.data.token, res.data.user, true);
+            navigate(redirectTo, { replace: true });
         } catch (error) {
-            console.error('Google login error:', error.response?.data || error.message);
+            setServerError(error.response?.data?.message || 'Google login failed.');
         }
     };
 
     const googleLogin = useGoogleLogin({
         onSuccess: handleGoogleLogin,
         onError: () => {
-            console.error('Google Login Failed')
+            setServerError('Google Login Failed');
         }
     });
-
-
-    // React Router navigation hook for programmatic page redirects
-    const navigate = useNavigate();
 
     /**
      * Navigation helper functions
@@ -203,21 +184,14 @@ function LogIn() {
         if (!eError && !pError) {
             setIsSubmitting(true);
             try {
-                const response = await axios.post('http://localhost:5000/api/auth/login', {
+                const data = await loginUser({
                     email: email.trim().toLowerCase(),
                     password: pass,
                     rememberMe,
                 });
 
-                const { token, user } = response.data;
-                if (rememberMe) {
-                    localStorage.setItem('token', token);
-                } else {
-                    sessionStorage.setItem('token', token);
-                }
-                localStorage.setItem('user', JSON.stringify(user));
-
-                navigate('/home');
+                login(data.token, data.user, rememberMe);
+                navigate(redirectTo, { replace: true });
             } catch (err) {
                 if (err.response?.data?.message) {
                     setServerError(err.response.data.message);
