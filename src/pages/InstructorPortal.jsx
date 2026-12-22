@@ -2,6 +2,11 @@ import { createElement } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { LayoutDashboard, BookOpen, Users, ClipboardList, MessageSquare } from "lucide-react";
 import { Breadcrumbs, EmptyState } from "../components";
+import InstructorSubmissionsView from "../components/InstructorSubmissionsView";
+import InstructorDashboardView from "../components/InstructorDashboardView";
+import InstructorCoursesView from "../components/InstructorCoursesView";
+import InstructorStudentsView from "../components/InstructorStudentsView";
+import MessagesView from "../components/MessagesView";
 
 const NAV_ITEMS = [
   { to: "/teacher/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -55,14 +60,26 @@ function InstructorPortal({ section = "Dashboard", description }) {
         })}
       </div>
 
-      <EmptyState
-        icon={<Icon size={24} />}
-        title={`Instructor ${section}`}
-        message={
-          description ||
-          `You are signed in as an instructor with access to the ${section.toLowerCase()} workspace. Management features will be connected to live MongoDB data in the instructor module.`
-        }
-      />
+      {section === "Dashboard" ? (
+        <InstructorDashboardView />
+      ) : section === "Courses" ? (
+        <InstructorCoursesView />
+      ) : section === "Students" ? (
+        <InstructorStudentsView />
+      ) : section === "Assignments" ? (
+        <InstructorSubmissionsView />
+      ) : section === "Messages" ? (
+        <MessagesView />
+      ) : (
+        <EmptyState
+          icon={<Icon size={24} />}
+          title={`Instructor ${section}`}
+          message={
+            description ||
+            `You are signed in as an instructor with access to the ${section.toLowerCase()} workspace. Management features will be connected to live MongoDB data in the instructor module.`
+          }
+        />
+      )}
     </div>
   );
 }

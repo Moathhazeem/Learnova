@@ -1,1063 +1,1238 @@
-import { useState, useRef, useEffect } from "react";
-import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from "react-router-dom";
-import { 
-    Play, Pause, ChevronRight, ChevronDown, Check, Volume2, 
-    VolumeX, Settings, Maximize, Minimize, BookOpen, Download, 
-    MessageSquare, FileText, Upload, Clock 
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useParams, useLocation, useNavigate } from "react-router-dom";
+import {
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  CheckCircle2,
+  Circle,
+  BookOpen,
+  FileText,
+  Download,
+  VideoOff,
+  Trash2,
+  ClipboardList,
+  Pencil,
+  ExternalLink,
 } from "lucide-react";
-
+import {
+  getCourseById,
+  getCourseEnrollment,
+  toggleLessonComplete,
+  getLessonNotes,
+  createLessonNote,
+  updateLessonNote,
+  deleteLessonNote,
+  getLessonQuestions,
+  createLessonQuestion,
+  answerLessonQuestion,
+} from "../services/api";
+import {
+  Breadcrumbs,
+  ProgressBar,
+  LoadingState,
+  ErrorMessage,
+  EmptyState,
+  Toast,
+  Button,
+  TextInput,
+  TextArea,
+  FormField,
+  resolveImageUrl,
+} from "../components";
+import AssignmentPanel from "../components/AssignmentPanel";
 import "./Course_start.css";
 
-// تنسيق الوقت بالثواني إلى صيغة دقيقة:ثانية (MM:SS)
-const formatTime = (timeInSeconds) => {
-    const minutes = Math.floor(timeInSeconds / 60);
-    const seconds = Math.floor(timeInSeconds % 60);
-    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "00:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
-const courseData = {
-    title: "Introduction to Logo Design",
-    sections: [
-        {
-            id: "sec1", title: "Introduction to Logo Design", lessonCount: 3,
-            lessons: [
-                { id: "l1", title: "Course Introduction", duration: "00:24", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' },
-                { id: "l2", title: "Tool you will use", duration: "00:09", completed: false, videoUrl: "public/video/demo_6.mp4", type: 'video' },
-                { id: "l3", title: "Setting up Illustrator", duration: "00:38", completed: false, videoUrl: "public/video/demo_3.mp4", type: 'video' }
-            ]
-        },
-        {
-            id: "sec2", title: "Understanding the brand before designing", lessonCount: 3,
-            lessons: [
-                {
-                    id: "l4", title: "Introduction about global brand", duration: "5:00", completed: false, type: 'reading',
-                    content: {
-                        heading: "Introduction About Global Brand",
-                        sections: [
-                            {
-                                title: "What is a Global Brand ?",
-                                paragraphs: [
-                                    "A global brand is a brand that is recognized and available in many countries around the world, not just in its home market. It represents a product or service that has widespread acceptance, a consistent identity across cultures, and a uniform message wherever it operates.",
-                                    "A global brand goes beyond local borders and creates a unified experience for customers in different regions. It carries an image that is universally understood, though sometimes it may be adapted slightly to suit local preferences."
-                                ]
-                            },
-                            {
-                                title: 'What Makes a Brand "Global"?',
-                                intro: "A brand becomes global when it meets several key criteria:",
-                                bullets: [
-                                    { label: "Wide Geographic Presence", text: "The brand is active in multiple continents and countries, not only in its country of origin." },
-                                    { label: "Consistent Brand Identity", text: "The brand uses the same core message, logo, values, and positioning in different markets. This helps customers recognize it anywhere." },
-                                    { label: "Universal Appeal", text: "The brand's promise or value proposition resonates with people from different cultures and demographic groups." },
-                                    { label: "Strong Brand Equity", text: "Global brands are well-known, trusted, and often carry a reputation for quality or uniqueness." }
-                                ]
-                            }
-                        ]
-                    }
-                },
-                {
-                    id: "l5", title: "How understanding your brand", duration: "2:30", completed: false, type: "Add_resource",
-                    content: {
-                        sections: [
-                            {
-                                icon: "public/photo_icons/book.png",
-                                title: "Addition Resourse",
-                                icon_clock: "public/photo_icons/clock.png",
-                                duration: "5:00",
-                                items: [
-                                    { label: "What is a Global Brand ?" },
-                                    { label: "What Makes a Brand “Global” ?" },
-                                    { label: "Why Do Companies Build Global Brands ?" },
-                                    { label: "Examples of Global Brands ?" }
-                                ],
-                                marks: "Mark as Completed",
-                                not_completed: "Completed",
-                                icons_marks: "./public/icons/checkbox.png"
-                            }
-                        ]
-                    }
-                },
-                {
-                    id: "l6", title: "Assignment about your brand", duration: "10:00", completed: false, type: 'assignment',
-                    instructions: [
-                        "When selecting and defining the brand to be developed for the project, the following conditions and criteria must be met:",
-                        "Brand Identity Clarity: The brand must have a clear name, logo, official colors, and approved fonts that reflect its personality and facilitate its recognition among competitors.",
-                        "Mission and Vision: The brand must have a mission that explains its purpose and a vision that defines its future aspirations and what it aims to achieve in the long term.",
-                        "Target Audience: It is essential to accurately define the target audience (age, gender, geographic location, interests, income level) so that the identity and marketing are designed to suit them.",
-                        "Unique Value Proposition: The brand must offer a clear competitive advantage that distinguishes it from competitors, whether in terms of price, quality, service, technology, or user experience.",
-                        "Scalability: Ideally, the brand should be capable of future scalability, whether through adding new products, entering new markets, or developing digital services.",
-                        "Digital Presence: The brand must have, or be able to build, a strong digital presence through a website, social media, or apps.",
-                        "Visual Consistency: All design elements must be consistent across all platforms to ensure a strong brand image for customers.",
-                        "Customer Relationship Potential: A successful brand focuses on the customer experience and works to earn their trust and loyalty.",
-                        "Brand Personality: The brand's personality (formal, youthful, luxurious, innovative, social, etc.) must be defined, as this influences communication and design style.",
-                        "Market Relevance: The brand must be relevant to the needs of the Palestinian market (or target market) and address a real problem."
-                    ]
-                }
-            ]
-        },
-        {
-            id: "sec3", title: "Concept Development & Sketching", lessonCount: 4,
-            lessons: [
-                { id: "l7", title: "Sketching Basics", duration: "3:30", completed: false, videoUrl: "public/video/demo_5.mp4", type: 'video' },
-                { id: "l8", title: "Concept Ideation", duration: "4:00", completed: false, videoUrl: "public/video/demo_4.mp4", type: 'video' },
-                { id: "l9", title: "Refining Concepts", duration: "5:00", completed: false, videoUrl: "public/video/demo_3.mp4", type: 'video' },
-                { id: "l10", title: "Digital Sketching", duration: "3:00", completed: false, videoUrl: "public/video/demo_6.mp4", type: 'video' }
-            ]
-        },
-        {
-            id: "sec4", title: "Logo Design Principles", lessonCount: 2,
-            lessons: [
-                { id: "l11", title: "Design Principles", duration: "6:00", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' },
-                { id: "l12", title: "Visual Hierarchy", duration: "4:00", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' }
-            ]
-        },
-        {
-            id: "sec5", title: "Designing the Logo Digitally", lessonCount: 5,
-            lessons: [
-                { id: "l13", title: "Illustrator Basics", duration: "5:00", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' },
-                { id: "l14", title: "Vector Drawing", duration: "4:30", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' },
-                {
-                    id: "l15", title: "Typography", duration: "3:00", completed: false, type: 'reading',
-                    content: {
-                        heading: "Typography in Logo Design",
-                        sections: [
-                            {
-                                title: "The Power of Fonts",
-                                paragraphs: [
-                                    "Typography is the art and technique of arranging type to make written language legible, readable, and visually appealing when displayed. In logo design, your font choice communicates your brand’s character just as much as your icon.",
-                                    "Selecting the right typeface helps reinforce the brand's voice, whether it is modern, classic, playful, or elegant. Mixing too many typefaces, however, can make a logo look messy and unprofessional."
-                                ]
-                            },
-                            {
-                                title: "Typeface Categories",
-                                intro: "Understanding the main font categories helps in making the right choice:",
-                                bullets: [
-                                    { label: "Serif Fonts", text: "Traditional, reliable, and respectable. Perfect for established brands (e.g., Times New Roman, Garamond)." },
-                                    { label: "Sans-Serif Fonts", text: "Clean, modern, and objective. Widely used by tech startups and modern retailers (e.g., Helvetica, Inter)." },
-                                    { label: "Slab Serif Fonts", text: "Bold, quirky, and confident. Strong presence and highly readable at different sizes." },
-                                    { label: "Script Fonts", text: "Elegant, creative, and personal. Ideal for creative or luxury brands, but must be used carefully to maintain readability." }
-                                ]
-                            }
-                        ]
-                    }
-                },
-                {
-                    id: "l16", title: "Color Application", duration: "4:00", completed: false, type: 'Add_resource',
-                    content: {
-                        sections: [
-                            {
-                                icon: "public/photo_icons/book.png",
-                                title: "Additional Resources: Color Application",
-                                icon_clock: "public/photo_icons/clock.png",
-                                duration: "4:00",
-                                items: [
-                                    { label: "Color Palette Generators (Coolors, Adobe Color)" },
-                                    { label: "Controlling Contrast & Accessibility (WCAG standards)" },
-                                    { label: "Understanding CMYK vs RGB vs Pantone for Print and Digital" },
-                                    { label: "Creating Dark Mode Variants of Your Brand Logo" }
-                                ],
-                                marks: "Mark as Completed",
-                                not_completed: "Completed",
-                                icons_marks: "./public/icons/checkbox.png"
-                            }
-                        ]
-                    }
-                },
-                {
-                    id: "l17", title: "Final Touches", duration: "5:30", completed: false, type: 'assignment',
-                    instructions: [
-                        "Complete the digital refinement phase of your logo design using standard vector formatting rules:",
-                        "1. Ensure all paths are closed and anchor points are kept to a minimum to maintain clean vector paths.",
-                        "2. Convert all text/fonts to outlines (Expand) so the design renders correctly on any system.",
-                        "3. Check alignment, spacing (kerning), and symmetry across all layout variations.",
-                        "4. Test your logo in high contrast black-and-white mode to ensure it remains legible without color.",
-                        "5. Submit your finalized Adobe Illustrator (.ai) file along with a preview SVG image."
-                    ]
-                }
-            ]
-        },
-        {
-            id: "sec6", title: "Color & Typography in Logo Design", lessonCount: 2,
-            lessons: [
-                {
-                    id: "l18", title: "Color Theory", duration: "6:00", completed: false, type: 'Add_resource',
-                    content: {
-                        sections: [
-                            {
-                                icon: "public/photo_icons/book.png",
-                                title: "Additional Resources: Color Theory",
-                                icon_clock: "public/photo_icons/clock.png",
-                                duration: "6:00",
-                                items: [
-                                    { label: "The Psychology of Color in Branding" },
-                                    { label: "Understanding Analogous, Complementary, and Triadic Schemes" },
-                                    { label: "Color Interaction and Cultural Associations" },
-                                    { label: "Case Study: Red and Yellow in Fast Food Branding" }
-                                ],
-                                marks: "Mark as Completed",
-                                not_completed: "Completed",
-                                icons_marks: "./public/icons/checkbox.png"
-                            }
-                        ]
-                    }
-                },
-                { id: "l19", title: "Typography Basics", duration: "4:00", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' }
-            ]
-        },
-        {
-            id: "sec7", title: "Exporting & Presenting the Logo", lessonCount: 3,
-            lessons: [
-                {
-                    id: "l20", title: "Export Formats", duration: "3:00", completed: false, type: 'reading',
-                    content: {
-                        heading: "Standard Vector and Raster Export Formats",
-                        sections: [
-                            {
-                                title: "Vector vs Raster",
-                                paragraphs: [
-                                    "Vector files (AI, EPS, SVG, PDF) are mathematically constructed and can be scaled infinitely without losing quality. These are essential for production, signage, and design templates.",
-                                    "Raster files (PNG, JPEG, WEBP) consist of grids of pixels and have fixed resolutions. They are best suited for web applications, social media profiles, and email signatures."
-                                ]
-                            },
-                            {
-                                title: "Key Formats Explained",
-                                intro: "Always provide clients with a complete logo package containing these formats:",
-                                bullets: [
-                                    { label: "SVG (Scalable Vector Graphics)", text: "The industry standard for web interfaces. Interactive, clean, lightweight, and responsive." },
-                                    { label: "PNG (Portable Network Graphics)", text: "Supports transparent backgrounds, making it perfect for placing logos over colored sections on sites." },
-                                    { label: "PDF (Portable Document Format)", text: "Highly versatile format widely accepted by print shops, preserving vector details and fonts." },
-                                    { label: "AI (Adobe Illustrator)", text: "The primary source file format. Always keep an archive file safe." }
-                                ]
-                            }
-                        ]
-                    }
-                },
-                { id: "l21", title: "Presentation Tips", duration: "4:00", completed: false, videoUrl: "public/video/demo.mp4", type: 'video' },
-                {
-                    id: "l22", title: "Client Delivery", duration: "5:00", completed: false, type: 'assignment',
-                    instructions: [
-                        "Deliver your completed brand guidelines document and asset folder package containing:",
-                        "1. Main Full-Color Logo, Monochromatic Logo, and Light/Dark background variants.",
-                        "2. Standard folder structure: Vector (AI, SVG, PDF) and Raster (PNG, JPG).",
-                        "3. A concise PDF Style Guide specifying the selected typefaces, primary/secondary colors (HEX, RGB, CMYK codes), and minimum size guidelines.",
-                        "4. Include mockups demonstrating real-world applications (e.g. stationery, digital products, apparel).",
-                        "5. Compress the entire package into a single .zip archive for submission."
-                    ]
-                }
-            ]
-        }
-    ]
-};
-const lessonIcons = {
-    assignment: <FileText size={9} />,
-    Add_resource: <BookOpen size={9} />,
-    reading: <BookOpen size={9} />,
-};
-// المكون الرئيسي لصفحة بدء الكورس وعرض الدروس والملفات والمهام
-function Course_start() {
-    const location = useLocation();
-    const { t } = useTranslation();
-    const [volume, setVolume] = useState(50);
-    const [isMuted, setMuted] = useState(false);
-    const [preVolume, setPreVolume] = useState(50);
-    const [currentTime, setCurrentTime] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const playerRef = useRef(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
-    const [showSettings, setShowSettings] = useState(false);
-    const [speed, setSpeed] = useState(1);
-    const [isLooping, setIsLooping] = useState(false);
-    const videoRef = useRef(null);
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [completedLessons, setCompletedLessons] = useState([]);
-    const [course, setCourse] = useState(courseData); // تمرير البيانات الافتراضية الثابتة هنا
 
-    // تحديث حالة اكتمال الدرس المحدد في البيانات وحالة الدروس المكتملة
-    const setLessonCompletionStatus = (lessonId, isCompleted) => {
-        setCompletedLessons(prev => {
-            if (isCompleted) {
-                if (!prev.includes(lessonId)) {
-                    return [...prev, lessonId];
-                }
-                return prev;
-            } else {
-                return prev.filter(id => id !== lessonId);
-            }
-        });
-        setCourse(prevCourse => {
-            return {
-                ...prevCourse,
-                sections: prevCourse.sections.map(section => ({
-                    ...section,
-                    lessons: section.lessons.map(lesson => {
-                        if (lesson.id === lessonId) {
-                            return { ...lesson, completed: isCompleted };
-                        }
-                        return lesson;
-                    })
-                }))
-            };
-        });
-    };
+function ReadingContent({ text }) {
+  const blocks = (text || "")
+    .split(/\n\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
 
-    // معالجة حدث انتهاء الفيديو لتمييز الدرس كمكتمل تلقائياً
-    const handleVideoEnd = (lessonId) => {
-        setLessonCompletionStatus(lessonId, true);
-        if (currentLesson.id === lessonId) {
-            setCurrentLesson(prev => ({ ...prev, completed: true }));
-        }
-    }
-
-
-    // تغيير سرعة تشغيل الفيديو
-    const handleSpeedChange = (newSpeed) => {
-        setSpeed(newSpeed);
-        if (videoRef.current) {
-            videoRef.current.playbackRate = newSpeed;
-        }
-        setShowSettings(false);
-    }
-    // تفعيل أو تعطيل التكرار التلقائي للفيديو
-    const toggleLoop = () => {
-        const nextLoop = !isLooping;
-        setIsLooping(nextLoop);
-        if (videoRef.current) {
-            videoRef.current.loop = nextLoop;
-        }
-        setShowSettings(false);
-    }
-
-    useEffect(() => {
-        const handleFullscreenChange = () => {
-            setIsFullscreen(!!document.fullscreenElement);
-        };
-        document.addEventListener('fullscreenchange', handleFullscreenChange);
-        return () => {
-            document.removeEventListener('fullscreenchange', handleFullscreenChange);
-        };
-    }, []);
-
-    // تحديث الوقت الحالي لتشغيل الفيديو أثناء تقدمه
-    const handleTimeUpdate = () => {
-        if (videoRef.current) {
-            setCurrentTime(videoRef.current.currentTime);
-        }
-    }
-    // تعيين المدة الزمنية الكلية للفيديو عند تحميل بياناته الوصفية
-    const handleLoadedMetadata = () => {
-        if (videoRef.current) {
-            setDuration(videoRef.current.duration);
-        }
-    }
-    const progressPercentage = duration > 0 ? (currentTime / duration) * 100 : 0;
-    // تفعيل أو إلغاء وضع ملء الشاشة لمشغل الفيديو
-    const handleFullscreen = () => {
-        if (!playerRef.current) return;
-        if (!document.fullscreenElement) {
-            playerRef.current.requestFullscreen().catch((err) => {
-                console.error(`failed to enter fullscreen mode: ${err.message}`)
-            });
-        } else {
-            document.exitFullscreen();
-        }
-    }
-    // معالجة تغيير وقت الفيديو يدوياً عبر شريط التقدم
-    const handleTimeChange = (e) => {
-        const NewTime = Number(e.target.value);
-        setCurrentTime(NewTime);
-        if (videoRef.current) {
-            videoRef.current.currentTime = NewTime;
-        }
-    }
-
-    // كتم أو استعادة صوت الفيديو
-    const toggleMute = () => {
-        if (isMuted) {
-            setVolume(preVolume);
-            setIsMuted(false);
-        }
-        else {
-            setPreVolume(volume !== 0 ? volume : 50);
-            setVolume(0);
-            setIsMuted(true);
-        }
-    }
-    // معالجة تغيير مستوى الصوت وتحديث حالة الكتم بناءً عليه
-    const handleVolumeChange = (e) => {
-        const newVolume = Number(e.target.value);
-        setVolume(newVolume);
-        if (newVolume > 0) {
-            setIsMuted(false);
-        }
-        else {
-            setIsMuted(true);
-        }
-    }
-    const allLessons = course.sections.flatMap(s => s.lessons);
-    const totalLessons = allLessons.length;
-    const completedCount = completedLessons.length;
-    const percentage = Math.round((completedCount / totalLessons) * 100)
-
-    const [currentLesson, setCurrentLesson] = useState(course.sections[0].lessons[0]);
-    const [openSections, setOpenSections] = useState({ sec1: false, sec2: false });
-    const [activeTab, setActiveTab] = useState('overview');
-
-
-
-    const [autoplay, setAutoplay] = useState(true);
-    const [showControls, setShowControls] = useState(true);
-    // تشغيل أو إيقاف الفيديو مؤقتاً
-    const handlePlayPause = () => {
-        setIsPlaying(!isPlaying)
-        setShowControls(true)
-    }
-    useEffect(() => {
-        if (showControls) {
-            const timer = setTimeout(() => { setShowControls(false); }, 2000);
-            return () => clearTimeout(timer);
-        }
-    }, [showControls, isPlaying])
-
-    useEffect(() => {
-        if (videoRef.current) {
-            if (isPlaying) {
-                videoRef.current.play();
-            }
-            else {
-                videoRef.current.pause()
-            }
-        }
-    }, [isPlaying]);
-    useEffect(() => {
-        if (videoRef.current && autoplay) {
-
-            if (videoRef.current.currentTime == 0) {
-                setIsPlaying(true);
-                videoRef.current.play();
-            }
-        }
-    }, [currentLesson.videoUrl, autoplay])
-    useEffect(() => {
-        setCurrentTime(0);
-        setDuration(0);
-    }, [currentLesson.id]);
-    const [noteText, setNoteText] = useState('');
-    const [saveNotice, setSaveNotice] = useState([
-    ]);
-
-    // حفظ الملاحظة الجديدة المكتوبة من قبل المستخدم
-    const handleSaveNotice = () => {
-        if (noteText.trim() !== '') {
-            const newNote = {
-                id: saveNotice.length + 1,
-                content: noteText
-            };
-            setSaveNotice([...saveNotice, newNote]);
-            setNoteText('');
-        }
-    }
-
-    // حذف ملاحظة معينة من قائمة الملاحظات المحفوظة
-    const deleteNote = (id) => {
-        setSaveNotice(saveNotice.filter(note => note.id !== id));
-    };
-
-    const [selectedFile, setSelectedFile] = useState(null);
-    const [fileDownloadUrl, settFileDownloadUrl] = useState('');
-    const [assignmentFiles, setAssignmentFiles] = useState([]);
-    const fileInputRef = useRef(null);
-
-    // معالجة اختيار ملف للواجب من الجهاز
-    const handleFileChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setSelectedFile(file);
-            const objectUrl = URL.createObjectURL(file);
-            setFileDownloadUrl(objectUrl);
-        }
-    };
-
-    // معالجة سحب وإفلات ملف الواجب في منطقة الرفع
-    const handleDrop = (e) => {
-        e.preventDefault();
-        const file = e.dataTransfer.files[0];
-        if (file) {
-            setSelectedFile(file);
-            const objectUrl = URL.createObjectURL(file);
-            setFileDownloadUrl(objectUrl);
-        }
-    };
-
-    // إرسال ملف الواجب وحفظه وتحديث حالة الدرس كمكتمل
-    const handleSubmit = () => {
-        if (!selectedFile) {
-            alert("الرجاء اختيار ملف أولاً");
-            return;
-        }
-
-        const fileData = {
-            name: selectedFile.name,
-            url: fileDownloadUrl,
-            date: new Date().toLocaleDateString()
-        };
-
-        setAssignmentFiles(prevFiles => [...prevFiles, fileData]);
-
-        setLessonCompletionStatus(currentLesson.id, true);
-        setCurrentLesson(prev => ({ ...prev, completed: true }));
-
-        alert("تم إرسال الملف بنجاح!");
-
-        setSelectedFile(null);
-        if (fileInputRef.current) {
-            fileInputRef.current.value = "";
-        }
-    };
-
-    const [newQuestion, setNewQuestion] = useState('');
-    const [expandedQA, setExpandedQA] = useState(0);
-    const [questions, setQuestions] = useState([
-        { id: 1, question: 'How do I install Adobe Illustrator on Windows ?', answer: 'You can download the installer from Adobe.org and follow the installation wizard.' },
-        { id: 2, question: 'How do I install Adobe Illustrator on Windows ?', answer: '' },
-    ]);
-    const resources = [
-        { id: 1, name: 'Summary lesson 1', type: 'Link', icon: 'link', link: 'https://drive.google.com/file/d/1Pd-Mc1Mhc-Sx5gRWNIHm7mNNQ5GIYPMK/view?usp=drive_link' },
-        { id: 2, name: 'Summary lesson 1.zip', type: 'Download', icon: 'download', link: 'https://drive.google.com/file/d/1Pd-Mc1Mhc-Sx5gRWNIHm7mNNQ5GIYPMK/view?usp=drive_link' },
-    ];
-
-    // إضافة سؤال جديد من قبل المستخدم إلى قائمة الأسئلة
-    const handleAskQuestion = () => {
-        if (!newQuestion.trim()) return;
-        setQuestions(prev => [...prev, { id: Date.now(), question: newQuestion.trim(), answer: '' }]);
-        setNewQuestion('');
-    };
-
-    const currentLessonIndex = allLessons.findIndex(l => l.id === currentLesson.id);
-
-    // فتح أو إغلاق قسم معين من قائمة محتويات الكورس
-    const toggleSection = (id) => setOpenSections(prev => ({ ...prev, [id]: !prev[id] }));
-
-    // الانتقال إلى الدرس السابق في قائمة الدروس
-    const goPrev = () => { if (currentLessonIndex > 0) setCurrentLesson(allLessons[currentLessonIndex - 1]); };
-
-    // الانتقال إلى الدرس التالي في قائمة الدروس
-    const goNext = () => { if (currentLessonIndex < allLessons.length - 1) setCurrentLesson(allLessons[currentLessonIndex + 1]); };
-
-    const tabs = [
-        { id: 'overview', label: 'Overview', icon: <BookOpen size={14} /> },
-        { id: 'resources', label: 'Resources', icon: <Download size={14} /> },
-        { id: 'qa', label: 'Q&A', icon: <MessageSquare size={14} /> },
-        { id: 'notes', label: 'Notes', icon: <FileText size={14} /> },
-    ];
-
+  if (!blocks.length) {
     return (
-        <div className="course_start-page">
-            <div className="course_start-container">
-                {/* Breadcrumbs */}
-                <nav className="breadcrumbs-nav">
-                    <Link to="/Home" className="Breadcrumbs">{t('setting.home', 'Home')}</Link>
-                    <span className="breadcrumb-separator"><ChevronRight size={14} /></span>
-                    <Link to="/Course" className="Breadcrumbs">Course</Link>
-                    <span className="breadcrumb-separator"><ChevronRight size={14} /></span>
-                    <Link to="/Course" className="Breadcrumbs">Adobe Illustrator Logo Design</Link>
-                    <span className="breadcrumb-separator"><ChevronRight size={14} /></span>
-                    <span className="current-page">Introduction to Logo Design</span>
-                </nav>
-
-                {/* Main Layout */}
-                <div className="course_start_main">
-
-                    {/* ── Left Sidebar ── */}
-                    <div className="left_side_course">
-                        <h3 className="course_start_title">Course Content</h3>
-
-                        {/* Progress */}
-                        <div className="progress-container">
-                            <div className="progress-labels">
-                                <span className="progress-label-percentage">{percentage}% Complete</span>
-                                <span className="progress-label-text">{completedCount}/{totalLessons} Complete</span>
-                            </div>
-                            <div className="progress-bar-track">
-                                <div className="progress-bar-fill" style={{ width: `${percentage}%` }} />
-                            </div>
-                        </div>
-
-                        {/* Sections */}
-                        <div className="course_list">
-                            {course.sections.map((section) => (
-                                <div key={section.id} className="section_block">
-                                    <div
-                                        className={`section_header ${openSections[section.id] ? 'open' : ''}`}
-                                        onClick={() => toggleSection(section.id)}
-                                    >
-                                        <span className="section_title_text">{section.title}</span>
-                                        <ChevronDown size={18} className={`section_chevron ${openSections[section.id] ? 'open' : ''}`} />
-                                    </div>
-                                    <span className="section_lesson_count">{section.lessonCount} Lessons</span>
-
-                                    <div className={`section_content ${openSections[section.id] ? 'expanded' : 'collapsed'}`}>
-                                        {section.lessons.map((lesson) => (
-                                            <div
-                                                key={lesson.id}
-                                                className={`lesson_item ${currentLesson.id === lesson.id ? 'active' : ''} ${lesson.completed ? 'completed' : 'not-completed'}`}
-                                                onClick={() => setCurrentLesson(lesson)}
-                                            >
-                                                <div
-                                                    className={`lesson_status_icon flex items-center justify-center size-6 rounded-full transition-all duration-300 ease-in-out ${lesson.completed ? 'done bg-sky-600 border-2 border-sky-600 text-white shadow-sm' : 'border-2 border-slate-300 bg-white text-slate-500 hover:border-slate-400'} ${lesson.type === 'assignment' ? 'assignment' : ''}`}
-                                                    style={{
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        width: '24px',   // تحكم بالحجم المناسب لتصميمك
-                                                        height: '24px',
-                                                        borderRadius: '50%',
-                                                        border: lesson.completed ? 'none' : '2px solid',
-                                                        backgroundColor: lesson.completed ? '#1072BA' : 'transparent', // غير اللون الأزرق حسب الهوية المطلوبة
-                                                        color: lesson.completed ? '#ffffff' : 'inherit'
-                                                    }}
-                                                >
-                                                    {lesson.completed ? (
-                                                        // أيقونة الصح البيضاء داخل الدائرة الزرقاء الممتلئة
-                                                        <Check size={12} strokeWidth={3} className="text-white" />
-                                                    ) : lessonIcons[lesson.type] || <Play size={9} />}
-                                                </div>
-                                                <div className="lesson_info">
-                                                    <h5>{lesson.title}</h5>
-                                                    <p>
-                                                        {/* إذا كان النوع موجوداً في الكائن سيضع أيقونته، وإلا سيعتبره فيديو ويضع أيقونة التشغيل الافتراضية */}
-                                                        {lessonIcons[lesson.type] || <Play size={9} />}
-
-                                                        <span> {lesson.type === 'video' && currentLesson.id === lesson.id ? lesson.duration : lesson.duration}</span>
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* ── Right Main ── */}
-                    <div className="right_side_course">
-
-                        {/* Video Player OR Reading Material OR Assignment */}
-                        {currentLesson.type === 'reading' ? (
-                            <div className="reading_material_wrapper">
-                                <div className="reading_material_header">
-                                    <div className="reading_material_header_left">
-                                        <div className="reading_material_icon"><BookOpen size={18} /></div>
-                                        <div>
-                                            <h3 className="reading_material_title">Reading Material</h3>
-                                            <span className="reading_material_meta"><Clock size={12} /> {currentLesson.duration}</span>
-                                        </div>
-                                    </div>
-
-                                </div>
-                                <div className="reading_material_body">
-                                    <h2 className="reading_main_heading">{currentLesson.content.heading}</h2>
-                                    {currentLesson.content.sections.map((sec, si) => (
-                                        <div key={si} className="reading_section">
-                                            <h3 className="reading_section_title">{sec.title}</h3>
-                                            {sec.paragraphs && sec.paragraphs.map((p, pi) => (
-                                                <p key={pi} className="reading_paragraph">{p}</p>
-                                            ))}
-                                            {sec.intro && <p className="reading_paragraph">{sec.intro}</p>}
-                                            {sec.bullets && (
-                                                <ul className="reading_bullets">
-                                                    {sec.bullets.map((b, bi) => (
-                                                        <li key={bi} className="reading_bullet_item">
-                                                            <span className="reading_bullet_dot" />
-                                                            <span><strong>{b.label}</strong><br />{b.text}</span>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </div>
-                                    ))}
-                                    <button
-                                        className={`mark_complete_btn ${currentLesson.completed ? 'completed' : ''}`}
-                                        onClick={() => {
-                                            const nextStatus = !currentLesson.completed;
-                                            setLessonCompletionStatus(currentLesson.id, nextStatus);
-                                            setCurrentLesson(prev => ({ ...prev, completed: nextStatus }));
-                                        }}
-                                    >
-                                        <Check size={14} />
-                                        {currentLesson.completed ? 'Completed' : 'Mark as Complete'}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : currentLesson.type === 'assignment' ? (
-                            <div className="assignment_wrapper">
-                                <div className="assignment_header">
-                                    <div className="assignment_header_icon"><Upload size={20} /></div>
-                                    <div>
-                                        <h3 className="assignment_title">Assignment Submission</h3>
-                                        <span className="assignment_due">Due: No deadline</span>
-                                    </div>
-                                </div>
-                                <div className="assignment_instructions">
-                                    <h4>Instructions</h4>
-                                    {currentLesson.instructions.map((line, i) => (
-                                        <p key={i}>{line}</p>
-                                    ))}
-                                </div>
-                                <div
-                                    className="assignment_upload_area"
-                                    onDragOver={e => e.preventDefault()}
-                                    onDrop={handleDrop}
-                                    onClick={() => fileInputRef.current.click()}
-                                >
-                                    <input ref={fileInputRef} type="file" hidden onChange={handleFileChange} />
-                                    <Upload size={32} className="upload_icon" />
-                                    <span className="upload_label">Upload your work</span>
-                                    <span className="upload_sub">Drag and drop or click to browse files</span>
-                                    {selectedFile && <span className="upload_filename">{selectedFile.name}</span>}
-                                    <button className="select_file_btn" onClick={e => { e.stopPropagation(); fileInputRef.current.click(); }}>Select File</button>
-                                </div>
-                                <div className="assignment_submit_row">
-                                    <button className="submit_assignment_btn" onClick={handleSubmit}>Submit Assignment</button>
-                                </div>
-
-
-                                {assignmentFiles.length > 0 && (
-                                    <div className="uploaded_files_container" style={{ marginTop: '20px' }}>
-                                        <h3 style={{ fontSize: '16px', marginBottom: '10px' }}>Current uploaded files:</h3>
-                                        {assignmentFiles.map((file, index) => (
-                                            <div
-                                                key={index}
-                                                className="file_download_item"
-                                                style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    padding: '12px 15px',
-                                                    border: '1px solid #e0e0e0',
-                                                    borderRadius: '6px',
-                                                    backgroundColor: '#f9f9f9',
-                                                    marginBottom: '10px'
-                                                }}>
-                                                {/* معلومات الملف الشخصية */}
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                                    <span style={{ fontWeight: '500', color: '#333' }}>{file.name}</span>
-                                                    <span style={{ fontSize: '12px', color: '#888' }}>Upload date: {file.date}</span>
-                                                </div>
-                                                <a href={file.url} download={file.name} style={{
-                                                    backgroundColor: '#0088ff',
-                                                    color: 'white',
-                                                    textDecoration: 'none',
-                                                    padding: '8px 16px',
-                                                    borderRadius: '4px',
-                                                    fontSize: '14px',
-                                                    fontWeight: 'bold',
-                                                    transition: 'background 0.2s'
-                                                }}
-                                                    onMouseOver={(e) => e.target.style.backgroundColor = '#0077ff'}
-                                                    onMouseOut={(e) => e.target.style.backgroundColor = '#0088ff'}>Download</a>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        ) : currentLesson.type === 'Add_resource' && currentLesson.content?.sections?.[0] ? (
-                            (() => {
-                                // تعريف متغير يسهل الوصول لبيانات القسم الأول المتاح في الصورة
-                                const sectionData = currentLesson.content.sections[0];
-
-                                return (
-                                    <div className="add_resource_wrapper">
-                                        {/* Header Section */}
-                                        <div className="header">
-                                            <div className="icon_add_resoure">
-                                                {/* استخدام مسار الأيقونة القادم من الكائن أو ترك الكومبوننت الافتراضي */}
-                                                <img src={sectionData.icon} alt="icon" width="20" height="20" />
-
-
-                                            </div>
-                                            <div className="header_title">
-                                                {/* هنا نقرأ العنوان الصحيح "Addition Resourse" من الـ section */}
-                                                <h2 className="title_add_resoure">{sectionData.title}</h2>
-                                                <div className="clock_add_resource">
-                                                    <Clock size={16} />
-                                                    {/* قراءة الوقت الصحيح "5:00" */}
-                                                    <p>{currentLesson.duration}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Content Card */}
-                                        <div className="add_resource_content">
-                                            {/* قراءة العنوان الرئيسي "How understanding your brand" من المستوى الأول للكائن */}
-                                            <h5 className="header_content">{currentLesson.title}</h5>
-
-                                            {/* عمل الخريطة (map) بناءً على مسار الـ items الصحيح */}
-                                            {sectionData.items?.map((iteam, index) => (
-                                                <div key={index} className="resource_iteam">
-                                                    <span className="resource_bullet">•</span>
-                                                    {/* بناءً على الصورة الأولى، النص مخزن داخل حقل label وليس title */}
-                                                    <h4 className="resource_title">{iteam.label}</h4>
-                                                </div>
-                                            ))}
-                                        </div>
-
-                                        {/* Action Button Section */}
-                                        <div className="mark_complate_add_resource">
-
-                                            <button
-                                                className={`mark_complete_btn ${currentLesson.completed ? 'completed' : ''}`}
-                                                onClick={() => {
-                                                    const nextStatus = !currentLesson.completed;
-                                                    setLessonCompletionStatus(currentLesson.id, nextStatus);
-                                                    setCurrentLesson(prev => ({ ...prev, completed: nextStatus }));
-                                                }}
-                                            >
-                                                <Check size={14} />
-                                                {currentLesson.completed ? 'Completed' : 'Mark as Complete'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })()
-                        ) : (
-                            <div className="video_player_wrapper" ref={playerRef}>
-                                <video ref={videoRef}
-                                    key={currentLesson.videoUrl}
-                                    className="video_player"
-                                    onClick={() => setIsPlaying(!isPlaying)}
-                                    autoPlay={autoplay}
-                                    muted={autoplay}
-                                    onTimeUpdate={handleTimeUpdate}
-                                    onLoadedMetadata={handleLoadedMetadata}
-                                    src={currentLesson.videoUrl}
-                                    onEnded={() => handleVideoEnd(currentLesson.id)}
-                                />
-                                <div className={`video_placeholder ${isPlaying ? 'playing' : ''}`}>
-
-                                    <button className="play_btn_center" onClick={() => setIsPlaying(!isPlaying)}>
-                                        {isPlaying || (autoplay && videoRef.current?.currentTime == 0) ? <Pause size={30} /> : <Play size={30} />}
-                                    </button>
-                                </div>
-                                <div className="video_controls">
-                                    <div className="video_seek_bar" style={{ position: "relative" }}>
-                                        <input type="range" min="0" max={duration} value={currentTime} onChange={handleTimeChange} className="video_progress_input" />
-                                        <div className="seek_fill" style={{ width: `${progressPercentage}%` }} />
-                                        <div className="seek_thumb" style={{ left: `${progressPercentage}%` }} />
-                                    </div>
-                                    <div className="video_controls_row">
-                                        <div className="controls_left">
-                                            <button className="ctrl_btn" onClick={() => setIsPlaying(!isPlaying)}>
-                                                {isPlaying ? <Pause size={16} /> : <Play size={16} />}
-                                            </button>
-                                            <button className="ctrl_btn" onClick={toggleMute}>
-                                                {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                                            </button>
-                                            <div className="volume_bar_track" style={{ position: "relative" }}>
-                                                <div className="volume_bar_fill" style={{ width: `${volume}%` }} />
-                                                <input type="range" min="0" max="100" value={volume} onChange={handleVolumeChange} className="volume_bar_input" />
-                                            </div>
-                                            <div className="time_container">
-                                                <span className="time_label">{formatTime(currentTime)} / {formatTime(duration)}</span>
-                                            </div>
-                                        </div>
-                                        <div className="controls_right">
-                                            <div className="settings_container">
-                                                <button className="ctrl_btn" onClick={() => setShowSettings(!showSettings)}><Settings size={16} /></button>
-                                                {showSettings && (
-                                                    <div className="settings_popup">
-
-                                                        {/* خيار السرعة */}
-                                                        <div className="settings_option">
-                                                            <span>Speed</span>
-                                                            <select value={speed} onChange={(e) => handleSpeedChange(Number(e.target.value))}>
-                                                                <option value="0.5">0.5x</option>
-                                                                <option value="1">Normal</option>
-                                                                <option value="1.5">1.5x</option>
-                                                                <option value="2">2x</option>
-                                                            </select>
-                                                        </div>
-
-                                                        <hr style={{ border: '0.5px solid rgba(255,255,255,0.1)' }} />
-
-                                                        {/* خيار التكرار */}
-                                                        <div className="settings_option" onClick={toggleLoop} style={{ cursor: 'pointer' }}>
-                                                            <span>Loop video</span>
-                                                            <span style={{ color: isLooping ? '#0088ff' : '#aaa' }}>
-                                                                {isLooping ? 'On' : 'Off'}
-                                                            </span>
-                                                        </div>
-
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <button className="ctrl_btn" onClick={handleFullscreen}>
-                                                {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Lesson Info */}
-                        <div className="lesson_info_bar">
-                            <div className="lesson_info_top">
-                                <h2 className="lesson_main_title">{currentLesson.title}</h2>
-                                <div className="lesson_nav_controls">
-                                    {currentLesson.type === 'video' &&
-                                        <><span className="autoplay_label">Autoplay</span>
-                                            <div className={`autoplay_toggle ${autoplay ? 'on' : ''}`} onClick={() => setAutoplay(!autoplay)}>
-                                                <div className="toggle_thumb" />
-                                            </div>
-                                        </>
-                                    }
-                                    <button className="nav_btn" onClick={goPrev} disabled={currentLessonIndex === 0}>
-                                        <ChevronRight size={14} className="icon_flip" /> Prev
-                                    </button>
-                                    <button className="nav_btn" onClick={goNext} disabled={currentLessonIndex === allLessons.length - 1}>
-                                        Next <ChevronRight size={14} />
-                                    </button>
-                                </div>
-                            </div>
-                            <p className="lesson_meta">Lesson {currentLessonIndex + 1} of {totalLessons}&nbsp;&nbsp;·&nbsp;&nbsp;{currentLesson.type === 'video' ? formatTime(duration) : currentLesson.duration}</p>
-
-                            {/* Tabs */}
-                            <div className="lesson_tabs">
-                                {tabs.map(tab => (
-                                    <button
-                                        key={tab.id}
-                                        className={`tab_btn ${activeTab === tab.id ? 'active' : ''}`}
-                                        onClick={() => setActiveTab(tab.id)}
-                                    >
-                                        {tab.icon} {tab.label}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Tab Content */}
-                            {activeTab === 'overview' && (
-                                <div className="tab_content">
-                                    <p>A global brand is more than just selling products worldwide. It's about creating a unified identity, trusted reputation, and emotional connection with customers across different cultures and countries. Global brands must balance consistency with cultural sensitivity to truly succeed.</p>
-                                    <h4>What you'll learn:</h4>
-                                    <ul>
-                                        <li><Check size={14} className="check_icon" /> How define your brand</li>
-                                        <li><Check size={14} className="check_icon" /> How define your compltive</li>
-                                        <li><Check size={14} className="check_icon" /> Example about brand</li>
-                                    </ul>
-                                </div>
-                            )}
-                            {activeTab === 'resources' && (
-                                <div className="tab_content">
-                                    <div className="resources_grid">
-                                        {resources.map(r => {
-                                            const driveMatch = r.link.includes('drive.google.com') ? r.link.match(/\/d\/([a-zA-Z0-9-_]+)/) : null;
-                                            const downloadUrl = driveMatch ? `https://docs.google.com/uc?export=download&id=${driveMatch[1]}` : r.link;
-                                            return (
-                                                <div
-                                                    key={r.id}
-                                                    className="resource_card"
-                                                    onClick={() => window.open(r.type === 'Download' ? downloadUrl : r.link, '_blank', 'noopener,noreferrer')}
-                                                    style={{ cursor: 'pointer' }}
-                                                >
-                                                    <div className="resource_layout" style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-
-                                                        <div className="resource_icon">
-                                                            {r.icon === 'link' ? (
-                                                                <FileText size={20} className="res_icon_blue" />
-                                                            ) : (
-                                                                /* استخدام وسم الرابط الأصلي لمنع حظر النوافذ المنبثقة */
-                                                                <a
-                                                                    href={downloadUrl}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    download={r.name}
-                                                                    onClick={(e) => e.stopPropagation()} // منع فتح الكرت الخارجي
-                                                                    title="Download file"
-                                                                    style={{
-                                                                        background: 'none',
-                                                                        border: 'none',
-                                                                        padding: 0,
-                                                                        cursor: 'pointer',
-                                                                        display: 'inline-flex',
-                                                                        color: 'inherit'
-                                                                    }}
-                                                                >
-                                                                    <Download size={20} className="res_icon_blue" />
-                                                                </a>
-                                                            )}
-                                                        </div>
-
-                                                        <div className="resource_info">
-                                                            <span className="resource_name">{r.name}</span>
-                                                            <span className="resource_type">{r.type}</span>
-                                                        </div>
-
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                            {activeTab === 'qa' && (
-                                <div className="tab_content">
-                                    <h4 className="qa_heading">Questions &amp; Answers</h4>
-                                    <div className="qa_list">
-                                        {questions.map((q, i) => (
-                                            <div key={q.id} className="qa_item" onClick={() => setExpandedQA(expandedQA === i ? -1 : i)}>
-                                                <div className="qa_question_row">
-                                                    <MessageSquare size={16} className="qa_icon" />
-                                                    <span className="qa_question_text">{q.question}</span>
-                                                </div>
-                                                {expandedQA === i && q.answer && (
-                                                    <div className="qa_answer">
-                                                        <div className="qa_answer_bar" />
-                                                        <p>{q.answer}</p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <textarea
-                                        className="qa_textarea"
-                                        placeholder="Ask a question about this lesson"
-                                        value={newQuestion}
-                                        onChange={e => setNewQuestion(e.target.value)}
-                                        rows={4}
-                                    />
-                                    <div className="qa_actions">
-                                        <button className="ask_btn" onClick={handleAskQuestion}>Ask Question</button>
-                                    </div>
-                                </div>
-                            )}
-                            {activeTab === 'notes' && (
-                                <div className="tab_content">
-                                    <h4 className="notes_heading">My Notes</h4>
-                                    <textarea
-                                        className="notes_textarea"
-                                        placeholder="Take notes for this lesson"
-                                        value={noteText}
-                                        onChange={e => setNoteText(e.target.value)}
-                                        rows={6}
-                                    />
-                                    <div className="notes_actions" onClick={handleSaveNotice}>
-                                        <button className="save_notes_btn" >Save Notes</button>
-                                    </div>
-                                    <div className="notes_notice">
-                                        {saveNotice && saveNotice.map((note, index) => (
-                                            <div key={note.id} className="note_item">
-                                                <p className="note_content">{note.content}</p>
-                                                <button className="delete_note_btn" onClick={() => deleteNote(note.id)}>Delete</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div >
-        </div >
+      <p>
+        Read through the key concepts for this lesson and mark it complete when ready.
+      </p>
     );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      {blocks.map((block, idx) => {
+        if (block.startsWith("## ")) {
+          return (
+            <h3 key={idx} style={{ fontSize: "1.15rem", margin: "4px 0 0" }}>
+              {block.slice(3)}
+            </h3>
+          );
+        }
+        if (block.startsWith("# ")) {
+          return (
+            <h2 key={idx} style={{ fontSize: "1.3rem", margin: "4px 0 0" }}>
+              {block.slice(2)}
+            </h2>
+          );
+        }
+        const lines = block.split("\n");
+        if (lines.every((l) => l.trim().startsWith("- "))) {
+          return (
+            <ul key={idx} style={{ paddingInlineStart: "22px", margin: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
+              {lines.map((l, li) => (
+                <li key={li} style={{ color: "var(--text-secondary)" }}>
+                  {l.trim().slice(2)}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={idx} style={{ margin: 0, whiteSpace: "pre-line" }}>
+            {block}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function Course_start() {
+  const { courseId: paramCourseId, lessonId: paramLessonId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const resolvedCourseId =
+    paramCourseId || location.state?.course?._id || location.state?.courseId;
+
+  const [course, setCourse] = useState(location.state?.course || null);
+  const [enrollment, setEnrollment] = useState(null);
+  const [loading, setLoading] = useState(Boolean(resolvedCourseId));
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [openSections, setOpenSections] = useState({ 0: true });
+  const [activeTab, setActiveTab] = useState("overview");
+  const [togglingComplete, setTogglingComplete] = useState(false);
+
+  // Video Player state
+  const videoRef = useRef(null);
+  const playerWrapRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [autoplayNext, setAutoplayNext] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+
+  // Notes & Q&A state
+  const [notes, setNotes] = useState([]);
+  const [noteText, setNoteText] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editingNoteText, setEditingNoteText] = useState("");
+
+  const [questions, setQuestions] = useState([]);
+  const [qTitle, setQTitle] = useState("");
+  const [qBody, setQBody] = useState("");
+  const [savingQ, setSavingQ] = useState(false);
+  const [answeringId, setAnsweringId] = useState(null);
+  const [answerText, setAnswerText] = useState("");
+
+  const showNotice = useCallback((type, text) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 3000);
+  }, []);
+
+  const loadCourseData = useCallback(async () => {
+    if (!resolvedCourseId) {
+      setLoading(false);
+      setError("No course specified. Please open a course from My Learning or Explore.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const [cRes, eRes] = await Promise.all([
+        getCourseById(resolvedCourseId),
+        getCourseEnrollment(resolvedCourseId).catch(() => ({ data: null })),
+      ]);
+      if (cRes?.data) {
+        setCourse(cRes.data);
+      }
+      setEnrollment(eRes?.data || null);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load course player.");
+    } finally {
+      setLoading(false);
+    }
+  }, [resolvedCourseId]);
+
+  useEffect(() => {
+    loadCourseData();
+  }, [loadCourseData]);
+
+  // Flatten lessons across sections for easy prev/next navigation
+  const flatLessons = useMemo(() => {
+    const list = [];
+    (course?.sections || []).forEach((sec, sIdx) => {
+      (sec.lessons || []).forEach((les, lIdx) => {
+        list.push({
+          ...les,
+          key: String(les._id || `${sIdx}-${lIdx}`),
+          sectionIndex: sIdx,
+          sectionTitle: sec.title,
+        });
+      });
+    });
+    return list;
+  }, [course]);
+
+  const courseResources = useMemo(
+    () => flatLessons.filter((l) => Boolean(l.resourceUrl)),
+    [flatLessons]
+  );
+
+  const currentIndex = useMemo(() => {
+    if (!flatLessons.length) return -1;
+    if (paramLessonId) {
+      const found = flatLessons.findIndex(
+        (l) => l.key === String(paramLessonId) || String(l._id) === String(paramLessonId)
+      );
+      if (found >= 0) return found;
+    }
+    return 0;
+  }, [flatLessons, paramLessonId]);
+
+  const activeLesson = currentIndex >= 0 ? flatLessons[currentIndex] : null;
+  const activeLessonId = activeLesson?.key || null;
+
+  const completedSet = useMemo(() => {
+    return new Set((enrollment?.completedLessons || []).map((id) => String(id)));
+  }, [enrollment]);
+
+  const isCurrentCompleted = activeLessonId ? completedSet.has(activeLessonId) : false;
+  const completedCount = flatLessons.filter((l) => completedSet.has(l.key)).length;
+  const progressPct =
+    enrollment?.progressPercentage ??
+    (flatLessons.length > 0 ? Math.round((completedCount / flatLessons.length) * 100) : 0);
+
+  // Load Notes & Q&A whenever active lesson changes
+  useEffect(() => {
+    if (!resolvedCourseId || !activeLessonId) return;
+    let active = true;
+    getLessonNotes(resolvedCourseId, activeLessonId)
+      .then((res) => {
+        if (active) setNotes(Array.isArray(res?.data) ? res.data : []);
+      })
+      .catch(() => {
+        if (active) setNotes([]);
+      });
+    getLessonQuestions(resolvedCourseId, activeLessonId)
+      .then((res) => {
+        if (active) setQuestions(Array.isArray(res?.data) ? res.data : []);
+      })
+      .catch(() => {
+        if (active) setQuestions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [resolvedCourseId, activeLessonId]);
+
+  const resetVideoState = () => {
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setVideoError(false);
+  };
+
+  const goToLesson = (lesson) => {
+    if (!lesson || !course?._id) return;
+    resetVideoState();
+    setOpenSections((prev) => ({ ...prev, [lesson.sectionIndex]: true }));
+    navigate(`/learn/${course._id}/${lesson.key}`, { state: { course } });
+  };
+
+  const handleToggleComplete = async (forceValue) => {
+    if (!course?._id || !activeLessonId) return;
+    setTogglingComplete(true);
+    try {
+      const target = typeof forceValue === "boolean" ? forceValue : !isCurrentCompleted;
+      const res = await toggleLessonComplete(course._id, activeLessonId, target);
+      if (res?.data) {
+        setEnrollment(res.data);
+        showNotice("success", target ? "Lesson marked as complete!" : "Lesson marked incomplete.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not update lesson progress.");
+    } finally {
+      setTogglingComplete(false);
+    }
+  };
+
+  // Video Controls
+  const handlePlayPause = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().then(() => setPlaying(true)).catch(() => setVideoError(true));
+    } else {
+      v.pause();
+      setPlaying(false);
+    }
+  };
+
+  const handleSeek = (e) => {
+    const v = videoRef.current;
+    const next = Number(e.target.value);
+    if (v) v.currentTime = next;
+    setCurrentTime(next);
+  };
+
+  const handleVolumeChange = (e) => {
+    const next = Number(e.target.value);
+    setVolume(next);
+    setMuted(next === 0);
+    if (videoRef.current) {
+      videoRef.current.volume = next;
+      videoRef.current.muted = next === 0;
+    }
+  };
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    if (videoRef.current) videoRef.current.muted = next;
+  };
+
+  const handleSpeedChange = (nextSpeed) => {
+    setSpeed(nextSpeed);
+    if (videoRef.current) videoRef.current.playbackRate = nextSpeed;
+  };
+
+  const handleToggleFullscreen = () => {
+    const el = playerWrapRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
+
+  const handleVideoEnded = async () => {
+    setPlaying(false);
+    if (!isCurrentCompleted) {
+      await handleToggleComplete(true);
+    }
+    if (autoplayNext && currentIndex < flatLessons.length - 1) {
+      goToLesson(flatLessons[currentIndex + 1]);
+    }
+  };
+
+  // Notes handlers
+  const handleAddNote = async (e) => {
+    e.preventDefault();
+    if (!noteText.trim() || !course?._id || !activeLessonId) return;
+    setSavingNote(true);
+    try {
+      const res = await createLessonNote(course._id, activeLessonId, {
+        content: noteText.trim(),
+        timestampSeconds: Math.floor(currentTime),
+      });
+      if (res?.data) {
+        setNotes((prev) => [res.data, ...prev]);
+        setNoteText("");
+        showNotice("success", "Note saved.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Failed to save note.");
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleDeleteNote = async (noteId) => {
+    try {
+      await deleteLessonNote(noteId);
+      setNotes((prev) => prev.filter((n) => n._id !== noteId));
+      showNotice("success", "Note deleted.");
+    } catch {
+      showNotice("error", "Could not delete note.");
+    }
+  };
+
+  const handleSaveEditedNote = async (noteId) => {
+    if (!editingNoteText.trim()) return;
+    try {
+      const res = await updateLessonNote(noteId, { content: editingNoteText.trim() });
+      if (res?.data) {
+        setNotes((prev) => prev.map((n) => (n._id === noteId ? res.data : n)));
+        setEditingNoteId(null);
+        setEditingNoteText("");
+        showNotice("success", "Note updated.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not update note.");
+    }
+  };
+
+  // Q&A handlers
+  const handleAskQuestion = async (e) => {
+    e.preventDefault();
+    if (!qTitle.trim() || !qBody.trim() || !course?._id || !activeLessonId) return;
+    setSavingQ(true);
+    try {
+      const res = await createLessonQuestion(course._id, activeLessonId, {
+        title: qTitle.trim(),
+        body: qBody.trim(),
+      });
+      if (res?.data) {
+        setQuestions((prev) => [res.data, ...prev]);
+        setQTitle("");
+        setQBody("");
+        showNotice("success", "Question posted.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Failed to post question.");
+    } finally {
+      setSavingQ(false);
+    }
+  };
+
+  const handleAnswer = async (questionId) => {
+    if (!answerText.trim()) return;
+    try {
+      const res = await answerLessonQuestion(questionId, { body: answerText.trim() });
+      if (res?.data) {
+        setQuestions((prev) => prev.map((q) => (q._id === questionId ? res.data : q)));
+        setAnswerText("");
+        setAnsweringId(null);
+        showNotice("success", "Answer posted.");
+      }
+    } catch {
+      showNotice("error", "Failed to post answer.");
+    }
+  };
+
+  if (loading) {
+    return (
+      <div style={{ maxWidth: "1200px", margin: "40px auto", padding: "0 20px" }}>
+        <LoadingState message="Loading course player..." />
+      </div>
+    );
+  }
+
+  if (error || !course) {
+    return (
+      <div style={{ maxWidth: "900px", margin: "40px auto", padding: "0 20px" }}>
+        <ErrorMessage
+          message={error || "Course not found."}
+          onRetry={resolvedCourseId ? loadCourseData : () => navigate("/my-learning")}
+          retryLabel={resolvedCourseId ? "Retry" : "Go to My Learning"}
+        />
+      </div>
+    );
+  }
+
+  const videoSrc = activeLesson?.videoUrl ? resolveImageUrl(activeLesson.videoUrl, "") : "";
+  const resourceSrc = activeLesson?.resourceUrl ? resolveImageUrl(activeLesson.resourceUrl, "") : "";
+  const prevLesson = currentIndex > 0 ? flatLessons[currentIndex - 1] : null;
+  const nextLesson = currentIndex < flatLessons.length - 1 ? flatLessons[currentIndex + 1] : null;
+
+  return (
+    <div style={{ maxWidth: "1440px", margin: "20px auto", padding: "0 16px 56px" }}>
+      <Toast notice={notice} onClose={() => setNotice(null)} />
+
+      <Breadcrumbs
+        items={[
+          { label: "Home", to: "/" },
+          { label: "My Learning", to: "/my-learning" },
+          { label: course.title, to: `/courses/${course._id}` },
+          { label: activeLesson?.title || "Lesson" },
+        ]}
+      />
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(280px, 340px) minmax(0, 1fr)",
+          gap: "22px",
+          alignItems: "start",
+        }}
+      >
+        {/* LEFT SIDEBAR: Curriculum & Progress */}
+        <aside
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-lg)",
+            overflow: "hidden",
+            position: "sticky",
+            top: "84px",
+            maxHeight: "calc(100vh - 104px)",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <div style={{ padding: "16px", borderBottom: "1px solid var(--border)" }}>
+            <h2 style={{ fontSize: "1rem", marginBottom: "8px" }}>{course.title}</h2>
+            <ProgressBar
+              value={progressPct}
+              label={`${completedCount}/${flatLessons.length} lessons`}
+            />
+          </div>
+
+          <div style={{ overflowY: "auto", flex: 1 }}>
+            {(course.sections || []).map((section, sIdx) => {
+              const isOpen = Boolean(openSections[sIdx]);
+              return (
+                <div key={section._id || sIdx} style={{ borderBottom: "1px solid var(--border)" }}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSections((prev) => ({ ...prev, [sIdx]: !prev[sIdx] }))}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "12px 14px",
+                      background: "var(--bg-secondary)",
+                      border: "none",
+                      color: "var(--text-primary)",
+                      fontWeight: 600,
+                      fontSize: "0.88rem",
+                      textAlign: "start",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span>
+                      {sIdx + 1}. {section.title}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      style={{ transform: isOpen ? "rotate(180deg)" : "none", flexShrink: 0 }}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div>
+                      {(section.lessons || []).map((lesson, lIdx) => {
+                        const key = String(lesson._id || `${sIdx}-${lIdx}`);
+                        const isActive = key === activeLessonId;
+                        const done = completedSet.has(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() =>
+                              goToLesson({ ...lesson, key, sectionIndex: sIdx })
+                            }
+                            style={{
+                              width: "100%",
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: "10px",
+                              padding: "11px 14px",
+                              background: isActive ? "var(--brand-light)" : "transparent",
+                              border: "none",
+                              borderInlineStart: isActive
+                                ? "3px solid var(--brand)"
+                                : "3px solid transparent",
+                              color: isActive ? "var(--brand)" : "var(--text-primary)",
+                              textAlign: "start",
+                              cursor: "pointer",
+                              fontSize: "0.86rem",
+                            }}
+                          >
+                            {done ? (
+                              <CheckCircle2 size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: "2px" }} />
+                            ) : (
+                              <Circle size={16} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: "2px" }} />
+                            )}
+                            <span style={{ flex: 1, fontWeight: isActive ? 600 : 400 }}>
+                              {lesson.title}
+                            </span>
+                            <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+                              {lesson.duration || "5:00"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* MAIN CONTENT */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          {!activeLesson ? (
+            <EmptyState
+              title="No lessons available yet"
+              message="The instructor hasn't published lessons for this course yet."
+              actionLabel="Back to Course"
+              onAction={() => navigate(`/courses/${course._id}`)}
+            />
+          ) : (
+            <>
+              {/* Media / Content Area */}
+              {activeLesson.type === "video" && (
+                <div
+                  ref={playerWrapRef}
+                  style={{
+                    background: "#0f172a",
+                    borderRadius: "var(--radius-lg)",
+                    overflow: "hidden",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  {videoSrc && !videoError ? (
+                    <>
+                      <video
+                        ref={videoRef}
+                        src={videoSrc}
+                        style={{ width: "100%", maxHeight: "480px", display: "block", background: "#000" }}
+                        onClick={handlePlayPause}
+                        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+                        onEnded={handleVideoEnded}
+                        onError={() => setVideoError(true)}
+                      />
+                      {/* Controls Bar */}
+                      <div
+                        style={{
+                          padding: "10px 14px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "8px",
+                          background: "#0f172a",
+                          color: "#f8fafc",
+                        }}
+                      >
+                        <input
+                          type="range"
+                          min={0}
+                          max={duration || 0}
+                          step={0.1}
+                          value={currentTime}
+                          onChange={handleSeek}
+                          aria-label="Video progress"
+                          style={{ width: "100%", accentColor: "#0789E5" }}
+                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: "10px",
+                            fontSize: "0.84rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <button
+                              type="button"
+                              onClick={handlePlayPause}
+                              aria-label={playing ? "Pause" : "Play"}
+                              style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}
+                            >
+                              {playing ? <Pause size={18} /> : <Play size={18} />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleToggleMute}
+                              aria-label={muted ? "Unmute" : "Mute"}
+                              style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}
+                            >
+                              {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                            </button>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.05}
+                              value={muted ? 0 : volume}
+                              onChange={handleVolumeChange}
+                              aria-label="Volume"
+                              style={{ width: "72px", accentColor: "#0789E5" }}
+                            />
+                            <span>
+                              {formatTime(currentTime)} / {formatTime(duration)}
+                            </span>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
+                              <input
+                                type="checkbox"
+                                checked={autoplayNext}
+                                onChange={(e) => setAutoplayNext(e.target.checked)}
+                              />
+                              <span>Autoplay</span>
+                            </label>
+                            <select
+                              value={speed}
+                              onChange={(e) => handleSpeedChange(Number(e.target.value))}
+                              aria-label="Playback speed"
+                              style={{
+                                background: "#1e293b",
+                                color: "#fff",
+                                border: "1px solid #334155",
+                                borderRadius: "6px",
+                                padding: "3px 6px",
+                              }}
+                            >
+                              {SPEEDS.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}x
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={handleToggleFullscreen}
+                              aria-label="Toggle fullscreen"
+                              style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}
+                            >
+                              {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      style={{
+                        minHeight: "300px",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "12px",
+                        color: "#cbd5e1",
+                        padding: "32px",
+                        textAlign: "center",
+                      }}
+                    >
+                      <VideoOff size={40} />
+                      <h3 style={{ color: "#f8fafc", margin: 0 }}>Video Unavailable</h3>
+                      <p style={{ color: "#94a3b8", margin: 0, maxWidth: "420px" }}>
+                        No playable video URL is currently attached to this lesson. You can still review the overview, take notes, or move to the next lesson.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeLesson.type === "reading" && (
+                <section
+                  style={{
+                    background: "var(--bg-card)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-lg)",
+                    padding: "28px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--brand)", fontWeight: 600 }}>
+                      <BookOpen size={18} />
+                      <span>Reading Material</span>
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "4px 10px",
+                        borderRadius: "9999px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        background: isCurrentCompleted ? "#dcfce7" : "var(--bg-secondary)",
+                        color: isCurrentCompleted ? "#15803d" : "var(--text-secondary)",
+                      }}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{isCurrentCompleted ? "Completed" : "In Progress"}</span>
+                    </span>
+                  </div>
+                  <h2 style={{ marginBottom: "14px" }}>{activeLesson.title}</h2>
+                  {activeLesson.image && (
+                    <img
+                      src={resolveImageUrl(activeLesson.image)}
+                      alt={activeLesson.title}
+                      style={{ width: "100%", maxHeight: "340px", objectFit: "cover", borderRadius: "var(--radius-md)", marginBottom: "18px" }}
+                    />
+                  )}
+                  <ReadingContent text={activeLesson.content} />
+                  <div style={{ marginTop: "22px", paddingTop: "16px", borderTop: "1px solid var(--border)" }}>
+                    <Button
+                      variant={isCurrentCompleted ? "secondary" : "primary"}
+                      size="sm"
+                      loading={togglingComplete}
+                      onClick={() => handleToggleComplete()}
+                    >
+                      <CheckCircle2 size={16} />
+                      <span>{isCurrentCompleted ? "Completed" : "Mark Reading as Complete"}</span>
+                    </Button>
+                  </div>
+                </section>
+              )}
+
+              {activeLesson.type === "resource" && (
+                <section
+                  style={{
+                    background: "var(--bg-card)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-lg)",
+                    padding: "28px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--brand)", fontWeight: 600 }}>
+                      <FileText size={18} />
+                      <span>Additional Resource</span>
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "4px 10px",
+                        borderRadius: "9999px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        background: isCurrentCompleted ? "#dcfce7" : "var(--bg-secondary)",
+                        color: isCurrentCompleted ? "#15803d" : "var(--text-secondary)",
+                      }}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{isCurrentCompleted ? "Completed" : "Pending"}</span>
+                    </span>
+                  </div>
+                  <h2 style={{ marginBottom: "8px" }}>{activeLesson.title}</h2>
+                  {activeLesson.content && (
+                    <p style={{ marginBottom: "18px" }}>{activeLesson.content}</p>
+                  )}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                    {resourceSrc ? (
+                      <>
+                        <a
+                          href={resourceSrc}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ln-btn ln-btn--primary"
+                        >
+                          <ExternalLink size={16} />
+                          <span>Open Resource</span>
+                        </a>
+                        <a
+                          href={resourceSrc}
+                          download
+                          className="ln-btn ln-btn--secondary"
+                        >
+                          <Download size={16} />
+                          <span>Download</span>
+                        </a>
+                      </>
+                    ) : (
+                      <EmptyState message="No downloadable file is attached to this resource yet." />
+                    )}
+                    <Button
+                      variant={isCurrentCompleted ? "secondary" : "ghost"}
+                      size="sm"
+                      loading={togglingComplete}
+                      onClick={() => handleToggleComplete()}
+                    >
+                      <CheckCircle2 size={16} />
+                      <span>{isCurrentCompleted ? "Completed" : "Mark as Complete"}</span>
+                    </Button>
+                  </div>
+                </section>
+              )}
+
+              {activeLesson.type === "assignment" && (
+                <section style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                  <div
+                    style={{
+                      background: "var(--bg-card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "var(--radius-lg)",
+                      padding: "20px",
+                    }}
+                  >
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--brand)", fontWeight: 600, marginBottom: "8px" }}>
+                      <ClipboardList size={18} />
+                      <span>Assignment</span>
+                    </div>
+                    <h2 style={{ marginBottom: "6px" }}>{activeLesson.title}</h2>
+                    {activeLesson.content && <p style={{ margin: 0 }}>{activeLesson.content}</p>}
+                  </div>
+                  <AssignmentPanel courseId={course._id} />
+                </section>
+              )}
+
+              {/* Lesson Title & Navigation Bar */}
+              <div
+                style={{
+                  background: "var(--bg-card)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-lg)",
+                  padding: "16px 20px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                    {activeLesson.sectionTitle}
+                  </div>
+                  <h1 style={{ fontSize: "1.3rem", margin: 0 }}>{activeLesson.title}</h1>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!prevLesson}
+                    onClick={() => goToLesson(prevLesson)}
+                  >
+                    <ChevronLeft size={16} />
+                    <span>Previous</span>
+                  </Button>
+                  <Button
+                    variant={isCurrentCompleted ? "secondary" : "primary"}
+                    size="sm"
+                    loading={togglingComplete}
+                    onClick={() => handleToggleComplete()}
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>{isCurrentCompleted ? "Completed" : "Mark as Complete"}</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!nextLesson}
+                    onClick={() => goToLesson(nextLesson)}
+                  >
+                    <span>Next</span>
+                    <ChevronRight size={16} />
+                  </Button>
+                </div>
+              </div>
+
+              {/* Tabs: Overview | Resources | Q&A | Notes */}
+              <div
+                style={{
+                  background: "var(--bg-card)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-lg)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    borderBottom: "1px solid var(--border)",
+                    background: "var(--bg-secondary)",
+                  }}
+                >
+                  {[
+                    { id: "overview", label: "Overview" },
+                    { id: "resources", label: "Resources" },
+                    { id: "qa", label: `Q&A (${questions.length})` },
+                    { id: "notes", label: `Notes (${notes.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      style={{
+                        padding: "12px 20px",
+                        border: "none",
+                        background: "transparent",
+                        borderBottom:
+                          activeTab === tab.id
+                            ? "2px solid var(--brand)"
+                            : "2px solid transparent",
+                        color: activeTab === tab.id ? "var(--brand)" : "var(--text-secondary)",
+                        fontWeight: activeTab === tab.id ? 600 : 500,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ padding: "20px" }}>
+                  {activeTab === "overview" && (
+                    <div>
+                      <h3 style={{ marginBottom: "8px" }}>{course.title}</h3>
+                      <p>{course.description || "Structured course lessons and guided practice."}</p>
+                      <div style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                        Instructor: <strong>{course.instructor?.name || "Learnova Expert"}</strong> •
+                        Level: <strong>{course.level}</strong> • Duration:{" "}
+                        <strong>{course.duration}</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTab === "resources" &&
+                    (courseResources.length > 0 ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {courseResources.map((resItem) => {
+                          const href = resolveImageUrl(resItem.resourceUrl, "");
+                          return (
+                            <div
+                              key={resItem.key}
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "12px",
+                                padding: "14px 16px",
+                                border: "1px solid var(--border)",
+                                borderRadius: "var(--radius-md)",
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 600 }}>{resItem.title}</div>
+                                <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                                  {resItem.sectionTitle}
+                                  {resItem.content ? ` — ${resItem.content}` : ""}
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: "8px" }}>
+                                <a href={href} target="_blank" rel="noreferrer" className="ln-btn ln-btn--secondary ln-btn--sm">
+                                  <ExternalLink size={14} />
+                                  <span>Open</span>
+                                </a>
+                                <a href={href} download className="ln-btn ln-btn--primary ln-btn--sm">
+                                  <Download size={14} />
+                                  <span>Download</span>
+                                </a>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <EmptyState message="No downloadable resources attached to this course." />
+                    ))}
+
+                  {activeTab === "notes" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      <form onSubmit={handleAddNote} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <FormField label={`Add a note (at ${formatTime(currentTime)})`}>
+                          <TextArea
+                            placeholder="Write your takeaway or bookmark a key concept..."
+                            value={noteText}
+                            onChange={(e) => setNoteText(e.target.value)}
+                          />
+                        </FormField>
+                        <div>
+                          <Button type="submit" size="sm" loading={savingNote}>
+                            Save Note
+                          </Button>
+                        </div>
+                      </form>
+                      {notes.length === 0 ? (
+                        <EmptyState message="No notes saved for this lesson yet." />
+                      ) : (
+                        notes.map((n) => (
+                          <div
+                            key={n._id}
+                            style={{
+                              padding: "12px 14px",
+                              border: "1px solid var(--border)",
+                              borderRadius: "var(--radius-md)",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "flex-start",
+                              gap: "12px",
+                            }}
+                          >
+                            <div style={{ flex: 1 }}>
+                              <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--brand)" }}>
+                                {formatTime(n.timestampSeconds)} • Private note
+                              </div>
+                              {editingNoteId === n._id ? (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
+                                  <TextArea
+                                    value={editingNoteText}
+                                    onChange={(e) => setEditingNoteText(e.target.value)}
+                                    style={{ minHeight: "68px" }}
+                                  />
+                                  <div style={{ display: "flex", gap: "8px" }}>
+                                    <Button size="sm" onClick={() => handleSaveEditedNote(n._id)}>
+                                      Save Changes
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => setEditingNoteId(null)}>
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p style={{ margin: "4px 0 0", fontSize: "0.9rem", whiteSpace: "pre-line" }}>{n.content}</p>
+                              )}
+                            </div>
+                            {editingNoteId !== n._id && (
+                              <div style={{ display: "flex", gap: "6px" }}>
+                                <button
+                                  type="button"
+                                  aria-label="Edit note"
+                                  onClick={() => {
+                                    setEditingNoteId(n._id);
+                                    setEditingNoteText(n.content);
+                                  }}
+                                  style={{ background: "none", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Delete note"
+                                  onClick={() => handleDeleteNote(n._id)}
+                                  style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer" }}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {activeTab === "qa" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      <form onSubmit={handleAskQuestion} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <FormField label="Ask a question about this lesson">
+                          <TextInput
+                            placeholder="Question summary..."
+                            value={qTitle}
+                            onChange={(e) => setQTitle(e.target.value)}
+                          />
+                        </FormField>
+                        <TextArea
+                          placeholder="Describe your question in detail..."
+                          value={qBody}
+                          onChange={(e) => setQBody(e.target.value)}
+                        />
+                        <div>
+                          <Button type="submit" size="sm" loading={savingQ}>
+                            Post Question
+                          </Button>
+                        </div>
+                      </form>
+
+                      {questions.length === 0 ? (
+                        <EmptyState message="No questions yet. Ask the first question!" />
+                      ) : (
+                        questions.map((q) => (
+                          <div
+                            key={q._id}
+                            style={{
+                              border: "1px solid var(--border)",
+                              borderRadius: "var(--radius-md)",
+                              padding: "14px",
+                            }}
+                          >
+                            <strong>{q.title}</strong>
+                            <p style={{ margin: "6px 0", fontSize: "0.9rem" }}>{q.body}</p>
+                            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: "8px" }}>
+                              Asked by {`${q.user?.firstName || ""} ${q.user?.lastName || ""}`.trim() || "Student"}
+                            </div>
+
+                            {q.answers?.length > 0 && (
+                              <div
+                                style={{
+                                  paddingInlineStart: "14px",
+                                  borderInlineStart: "2px solid var(--border)",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "8px",
+                                  marginBottom: "10px",
+                                }}
+                              >
+                                {q.answers.map((a, idx) => (
+                                  <div key={a._id || idx} style={{ fontSize: "0.86rem" }}>
+                                    <strong>
+                                      {`${a.user?.firstName || ""} ${a.user?.lastName || ""}`.trim() || "Member"}
+                                    </strong>
+                                    {a.isInstructorReply && (
+                                      <span style={{ color: "var(--brand)", marginInlineStart: "6px", fontWeight: 600 }}>
+                                        (Instructor)
+                                      </span>
+                                    )}
+                                    <p style={{ margin: "2px 0 0" }}>{a.body}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {answeringId === q._id ? (
+                              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                                <TextInput
+                                  placeholder="Write your answer..."
+                                  value={answerText}
+                                  onChange={(e) => setAnswerText(e.target.value)}
+                                />
+                                <Button size="sm" onClick={() => handleAnswer(q._id)}>
+                                  Reply
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setAnsweringId(q._id);
+                                  setAnswerText("");
+                                }}
+                              >
+                                Answer
+                              </Button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default Course_start;

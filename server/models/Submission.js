@@ -6,6 +6,10 @@ const submissionSchema = new mongoose.Schema(
         student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
         content: { type: String, trim: true, default: '' },
         attachmentUrl: { type: String, trim: true, default: '' },
+        originalFileName: { type: String, trim: true, default: '' },
+        storedFileName: { type: String, trim: true, default: '' },
+        mimeType: { type: String, trim: true, default: '' },
+        fileSize: { type: Number, default: 0, min: 0 },
         status: {
             type: String,
             enum: ['submitted', 'graded', 'resubmit'],

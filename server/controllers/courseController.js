@@ -1,6 +1,11 @@
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
+const SavedCourse = require('../models/SavedCourse');
+const Review = require('../models/Review');
+const Cart = require('../models/Cart');
+const LessonNote = require('../models/LessonNote');
+const LessonQuestion = require('../models/LessonQuestion');
 const { GoogleGenAI } = require('@google/genai');
 
 // Lazily initialize Gemini client so missing API key never crashes server startup
@@ -13,13 +18,31 @@ const getGeminiClient = () => {
     return geminiClient;
 };
 
+const parseJsonFields = (body) => {
+    ['sections', 'whatYouWillLearn', 'requirements', 'tags'].forEach((field) => {
+        if (typeof body[field] === 'string') {
+            try {
+                body[field] = JSON.parse(body[field]);
+            } catch {
+                // Leave as-is if not valid JSON
+            }
+        }
+    });
+    if (body.isPublished === 'true') body.isPublished = true;
+    else if (body.isPublished === 'false') body.isPublished = false;
+    if (body.price !== undefined) body.price = Number(body.price) || 0;
+};
+
 // 1. Create a new course (supports optional multipart thumbnail upload)
 exports.createCourse = async (req, res, next) => {
     try {
         const body = { ...req.body };
+        parseJsonFields(body);
 
         if (req.file) {
             body.image = `/uploads/${req.file.filename}`;
+        } else if (!body.image) {
+            body.image = '/Photo/Adobe Illustrator logo design.png';
         }
 
         if (req.user) {
@@ -62,6 +85,7 @@ exports.updateCourse = async (req, res, next) => {
         }
 
         const updates = { ...req.body };
+        parseJsonFields(updates);
         if (req.file) {
             updates.image = `/uploads/${req.file.filename}`;
         }
@@ -351,9 +375,15 @@ exports.toggleSaveCourse = async (req, res, next) => {
         let saved = false;
         if (index === -1) {
             user.savedCourses.push(courseId);
+            await SavedCourse.findOneAndUpdate(
+                { user: req.userId, course: courseId },
+                { user: req.userId, course: courseId },
+                { upsert: true }
+            );
             saved = true;
         } else {
             user.savedCourses.splice(index, 1);
+            await SavedCourse.deleteOne({ user: req.userId, course: courseId });
             saved = false;
         }
 
@@ -449,5 +479,373 @@ exports.getRecommendations = async (req, res) => {
             message: 'Fallback recommendations',
             data: fallbackCourses,
         });
+    }
+};
+
+// 14. Get reviews & nested replies for a course
+exports.getCourseReviews = async (req, res, next) => {
+    try {
+        const reviews = await Review.find({ course: req.params.id })
+            .sort({ createdAt: -1 })
+            .populate('user', 'firstName lastName avatar role')
+            .populate('replies.user', 'firstName lastName avatar role');
+
+        return res.status(200).json({
+            success: true,
+            count: reviews.length,
+            data: reviews,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 15. Create or update a review for a course & recompute course rating
+exports.upsertCourseReview = async (req, res, next) => {
+    try {
+        const courseId = req.params.id;
+        const { rating, comment } = req.body;
+        const numericRating = Number(rating);
+
+        if (!numericRating || numericRating < 1 || numericRating > 5) {
+            return res.status(400).json({ success: false, message: 'Rating must be between 1 and 5.' });
+        }
+
+        const course = await Course.findById(courseId);
+        if (!course) {
+            return res.status(404).json({ success: false, message: 'Course not found.' });
+        }
+
+        const review = await Review.findOneAndUpdate(
+            { user: req.userId, course: courseId },
+            { rating: numericRating, comment: (comment || '').trim() },
+            { upsert: true, returnDocument: 'after', runValidators: true }
+        );
+
+        const stats = await Review.aggregate([
+            { $match: { course: course._id } },
+            { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+        ]);
+        if (stats.length > 0) {
+            course.rating = Math.round(stats[0].avg * 10) / 10;
+            course.reviewsCount = stats[0].count;
+            await course.save();
+        }
+
+        await review.populate('user', 'firstName lastName avatar role');
+        await review.populate('replies.user', 'firstName lastName avatar role');
+
+        return res.status(200).json({
+            success: true,
+            message: 'Review saved.',
+            data: review,
+            courseRating: course.rating,
+            reviewsCount: course.reviewsCount,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 16. Add a nested reply to a review
+exports.addReviewReply = async (req, res, next) => {
+    try {
+        const { id: courseId, reviewId } = req.params;
+        const { comment } = req.body;
+
+        if (!comment || !comment.trim()) {
+            return res.status(400).json({ success: false, message: 'Reply text is required.' });
+        }
+
+        const review = await Review.findOne({ _id: reviewId, course: courseId });
+        if (!review) {
+            return res.status(404).json({ success: false, message: 'Review not found.' });
+        }
+
+        review.replies.push({ user: req.userId, comment: comment.trim() });
+        await review.save();
+        await review.populate('user', 'firstName lastName avatar role');
+        await review.populate('replies.user', 'firstName lastName avatar role');
+
+        return res.status(201).json({
+            success: true,
+            message: 'Reply added.',
+            data: review,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 17. Get authenticated user's cart
+exports.getCart = async (req, res, next) => {
+    try {
+        const cart = await Cart.findOne({ user: req.userId }).populate('items.course');
+        return res.status(200).json({
+            success: true,
+            data: cart ? cart.items.filter((i) => i.course) : [],
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 18. Add course to cart
+exports.addToCart = async (req, res, next) => {
+    try {
+        const { courseId } = req.body;
+        if (!courseId) {
+            return res.status(400).json({ success: false, message: 'courseId is required.' });
+        }
+
+        const course = await Course.findById(courseId);
+        if (!course) {
+            return res.status(404).json({ success: false, message: 'Course not found.' });
+        }
+
+        let cart = await Cart.findOne({ user: req.userId });
+        if (!cart) {
+            cart = new Cart({ user: req.userId, items: [{ course: courseId }] });
+        } else {
+            const exists = cart.items.some((item) => item.course.toString() === courseId);
+            if (!exists) {
+                cart.items.push({ course: courseId });
+            }
+        }
+        await cart.save();
+        await cart.populate('items.course');
+
+        return res.status(200).json({
+            success: true,
+            message: 'Added to cart.',
+            data: cart.items.filter((i) => i.course),
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 19. Remove course from cart
+exports.removeFromCart = async (req, res, next) => {
+    try {
+        const { courseId } = req.params;
+        const cart = await Cart.findOne({ user: req.userId });
+        if (!cart) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        cart.items = cart.items.filter((item) => item.course.toString() !== courseId);
+        await cart.save();
+        await cart.populate('items.course');
+
+        return res.status(200).json({
+            success: true,
+            message: 'Removed from cart.',
+            data: cart.items.filter((i) => i.course),
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 20. Get authenticated user's enrollment for a single course
+exports.getCourseEnrollment = async (req, res, next) => {
+    try {
+        const enrollment = await Enrollment.findOne({
+            user: req.userId,
+            course: req.params.id,
+        });
+        return res.status(200).json({
+            success: true,
+            data: enrollment || null,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 21. Toggle or mark a lesson complete & recompute enrollment progress from actual lessons
+exports.toggleLessonComplete = async (req, res, next) => {
+    try {
+        const { id: courseId, lessonId } = req.params;
+        const { completed } = req.body || {};
+
+        const course = await Course.findById(courseId);
+        if (!course) {
+            return res.status(404).json({ success: false, message: 'Course not found.' });
+        }
+
+        const totalLessons = (course.sections || []).reduce(
+            (sum, sec) => sum + (sec.lessons?.length || 0),
+            0
+        );
+
+        let enrollment = await Enrollment.findOne({ user: req.userId, course: courseId });
+        if (!enrollment) {
+            enrollment = new Enrollment({
+                user: req.userId,
+                course: courseId,
+                completedLessons: [],
+                progressPercentage: 0,
+                timeLeft: 'In progress',
+                isCompleted: false,
+            });
+            await Course.findByIdAndUpdate(courseId, { $inc: { studentsCount: 1 } }).catch(() => {});
+        }
+
+        const existingIndex = enrollment.completedLessons.findIndex(
+            (id) => id.toString() === lessonId
+        );
+        const shouldComplete = typeof completed === 'boolean' ? completed : existingIndex === -1;
+
+        if (shouldComplete && existingIndex === -1) {
+            enrollment.completedLessons.push(lessonId);
+        } else if (!shouldComplete && existingIndex !== -1) {
+            enrollment.completedLessons.splice(existingIndex, 1);
+        }
+
+        const completedCount = enrollment.completedLessons.length;
+        const pct = totalLessons > 0 ? Math.min(100, Math.round((completedCount / totalLessons) * 100)) : 0;
+        enrollment.progressPercentage = pct;
+        enrollment.isCompleted = pct >= 100;
+        enrollment.timeLeft = pct >= 100 ? 'Completed' : `${Math.max(totalLessons - completedCount, 0)} lessons left`;
+        enrollment.lastAccessed = Date.now();
+        await enrollment.save();
+
+        return res.status(200).json({
+            success: true,
+            completed: shouldComplete,
+            data: enrollment,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 22. Lesson Notes CRUD
+exports.getLessonNotes = async (req, res, next) => {
+    try {
+        const notes = await LessonNote.find({
+            user: req.userId,
+            course: req.params.id,
+            lessonId: req.params.lessonId,
+        }).sort({ createdAt: -1 });
+        return res.status(200).json({ success: true, data: notes });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+exports.createLessonNote = async (req, res, next) => {
+    try {
+        const { content, timestampSeconds } = req.body;
+        if (!content || !content.trim()) {
+            return res.status(400).json({ success: false, message: 'Note content is required.' });
+        }
+        const note = await LessonNote.create({
+            user: req.userId,
+            course: req.params.id,
+            lessonId: req.params.lessonId,
+            timestampSeconds: Math.max(0, Number(timestampSeconds) || 0),
+            content: content.trim(),
+        });
+        return res.status(201).json({ success: true, data: note });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+exports.updateLessonNote = async (req, res, next) => {
+    try {
+        const { content } = req.body;
+        if (!content || !content.trim()) {
+            return res.status(400).json({ success: false, message: 'Note content is required.' });
+        }
+        const updated = await LessonNote.findOneAndUpdate(
+            { _id: req.params.noteId, user: req.userId },
+            { content: content.trim() },
+            { returnDocument: 'after', runValidators: true }
+        );
+        if (!updated) {
+            return res.status(404).json({ success: false, message: 'Note not found.' });
+        }
+        return res.status(200).json({ success: true, data: updated });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+exports.deleteLessonNote = async (req, res, next) => {
+    try {
+        const deleted = await LessonNote.findOneAndDelete({
+            _id: req.params.noteId,
+            user: req.userId,
+        });
+        if (!deleted) {
+            return res.status(404).json({ success: false, message: 'Note not found.' });
+        }
+        return res.status(200).json({ success: true, message: 'Note deleted.' });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+// 23. Lesson Q&A
+exports.getLessonQuestions = async (req, res, next) => {
+    try {
+        const questions = await LessonQuestion.find({
+            course: req.params.id,
+            lessonId: req.params.lessonId,
+        })
+            .sort({ createdAt: -1 })
+            .populate('user', 'firstName lastName avatar role')
+            .populate('answers.user', 'firstName lastName avatar role');
+        return res.status(200).json({ success: true, data: questions });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+exports.createLessonQuestion = async (req, res, next) => {
+    try {
+        const { title, body } = req.body;
+        if (!title?.trim() || !body?.trim()) {
+            return res.status(400).json({ success: false, message: 'Question title and details are required.' });
+        }
+        const q = await LessonQuestion.create({
+            user: req.userId,
+            course: req.params.id,
+            lessonId: req.params.lessonId,
+            title: title.trim(),
+            body: body.trim(),
+        });
+        await q.populate('user', 'firstName lastName avatar role');
+        return res.status(201).json({ success: true, data: q });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+exports.answerLessonQuestion = async (req, res, next) => {
+    try {
+        const { body } = req.body;
+        if (!body?.trim()) {
+            return res.status(400).json({ success: false, message: 'Answer text is required.' });
+        }
+        const q = await LessonQuestion.findById(req.params.questionId);
+        if (!q) {
+            return res.status(404).json({ success: false, message: 'Question not found.' });
+        }
+        q.answers.push({
+            user: req.userId,
+            body: body.trim(),
+            isInstructorReply: req.user?.role === 'instructor',
+        });
+        await q.save();
+        await q.populate('user', 'firstName lastName avatar role');
+        await q.populate('answers.user', 'firstName lastName avatar role');
+        return res.status(201).json({ success: true, data: q });
+    } catch (error) {
+        return next(error);
     }
 };

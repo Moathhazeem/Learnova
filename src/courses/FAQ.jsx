@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { Search, ChevronDown, MessageSquare } from 'lucide-react';
+import { getPublicFaqs } from '../services/api';
 
 import './FAQ.css';
 
@@ -73,22 +74,56 @@ function FAQ() {
 
     const [activeCategory, setActiveCategory] = useState("General");
     const [search, setSearch] = useState("");
+    const [apiFaqs, setApiFaqs] = useState([]);
 
-    const questions = FAQ_DATA[activeCategory] || [];
-    
-    // تصفية الأسئلة بناءً على نص البحث المدخل (غير حساس لحالة الأحرف)
-    const filtered = search.trim()
-        ? questions.filter(item =>
-            item.q.toLowerCase().includes(search.toLowerCase()) ||
-            item.a.toLowerCase().includes(search.toLowerCase())
+    useEffect(() => {
+        let active = true;
+        getPublicFaqs()
+            .then((res) => {
+                if (active && Array.isArray(res?.data)) {
+                    setApiFaqs(res.data);
+                }
+            })
+            .catch(() => {
+                // Keep structured FAQ_DATA fallback when backend is unreachable
+            });
+        return () => { active = false; };
+    }, []);
+
+    // Merge MongoDB FAQs with structured 8-category baseline (deduplicated by question text)
+    const groupedFaqs = useMemo(() => {
+        const merged = {};
+        for (const cat of CATEGORIES) {
+            merged[cat] = [...(FAQ_DATA[cat] || [])];
+        }
+        for (const item of apiFaqs) {
+            const cat = CATEGORIES.includes(item.category) ? item.category : "General";
+            const exists = merged[cat].some(
+                (q) => q.q.toLowerCase() === (item.question || "").toLowerCase()
+            );
+            if (!exists && item.question && item.answer) {
+                merged[cat].push({ q: item.question, a: item.answer });
+            }
+        }
+        return merged;
+    }, [apiFaqs]);
+
+    const trimmedSearch = search.trim().toLowerCase();
+    const filtered = trimmedSearch
+        ? Object.entries(groupedFaqs).flatMap(([, items]) =>
+            items.filter(
+                (item) =>
+                    item.q.toLowerCase().includes(trimmedSearch) ||
+                    item.a.toLowerCase().includes(trimmedSearch)
+            )
           )
-        : questions;
+        : groupedFaqs[activeCategory] || [];
 
     return (
         <div className="FAQ-container">
             {/* Breadcrumbs - شريط مسار التنقل */}
             <nav className="breadcrumbs-nav">
-                <Link to="/Home" className="Breadcrumbs">{t("setting.home", "Home")}</Link>
+                <Link to="/" className="Breadcrumbs">{t("setting.home", "Home")}</Link>
                 {pathname.map((value, index) => {
                     const to = "/" + pathname.slice(0, index + 1).join("/").toLowerCase();
                     const isLast = index === pathname.length - 1;
@@ -170,7 +205,7 @@ function FAQ() {
                                 <p className="faq-cta-subtitle">{t("setting.faq_cta_subtitle", "If you don't find your answer Contact our support team here")}</p>
                             </div>
                         </div>
-                        <Link to="/Contact_us" className="faq-cta-btn">
+                        <Link to="/contact" className="faq-cta-btn">
                             <MessageSquare size={16} />
                             <span>{t("setting.faq_cta_btn", "Contact us")}</span>
                         </Link>

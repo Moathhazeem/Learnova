@@ -1,1239 +1,394 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Search, X, CircleDollarSign, Clock, SlidersHorizontal, Star } from "lucide-react";
-
+import { RotateCcw } from "lucide-react";
+import { getAllCourses } from "../services/api";
+import {
+  Breadcrumbs,
+  SearchBar,
+  FilterDropdown,
+  CourseCard,
+  Pagination,
+  LoadingState,
+  ErrorMessage,
+  EmptyState,
+  Button,
+} from "../components";
 import "../config/i18n";
 import "./Explore.css";
 
-/* مكون صفحة الاستكشاف لعرض الدورات وتصفيتها */
+const PAGE_SIZE = 8;
+
+const CATEGORIES = [
+  { name: "All", icon: null },
+  { name: "Healthcare", icon: "/photo_icons/Healthcare.png" },
+  { name: "Computer Science", icon: "/photo_icons/Computer Science.png" },
+  { name: "Data Science", icon: "/photo_icons/Data Science.png" },
+  { name: "Artificial Intelligence", icon: "/photo_icons/Artificial Intelligence.png" },
+  { name: "Business", icon: "/photo_icons/Business.png" },
+  { name: "Marketing", icon: "/photo_icons/Marketing.png" },
+  { name: "Graphic Design", icon: "/photo_icons/Graphic Design.png" },
+  { name: "Web Development", icon: "/photo_icons/Web Development.png" },
+  { name: "Game Development", icon: "/photo_icons/Game Development.png" },
+  { name: "Mobile Development", icon: "/photo_icons/Mobile Development.png" },
+  { name: "UI/UX Design", icon: "/photo_icons/UIUX Design.png" },
+  { name: "3D Modeling & Animation", icon: "/photo_icons/3D Modeling & Animation.png" },
+  { name: "Photography & Videography", icon: "/photo_icons/Photography & Videography.png" },
+];
+
+const PRICE_OPTIONS = [
+  { label: "All Prices", value: "all" },
+  { label: "Free", value: "free" },
+  { label: "Under $50", value: "under50" },
+  { label: "$50 – $75", value: "50to75" },
+  { label: "Over $75", value: "over75" },
+];
+
+const LEVEL_OPTIONS = [
+  { label: "All Levels", value: "All" },
+  { label: "Beginner", value: "Beginner" },
+  { label: "Intermediate", value: "Intermediate" },
+  { label: "Advanced", value: "Advanced" },
+];
+
+const DURATION_OPTIONS = [
+  { label: "All Durations", value: "all" },
+  { label: "Short (< 6h)", value: "short" },
+  { label: "Medium (6–12h)", value: "medium" },
+  { label: "Long (12h+)", value: "long" },
+];
+
+const SORT_OPTIONS = [
+  { label: "Newest", value: "newest" },
+  { label: "Most Popular", value: "popular" },
+  { label: "Highest Rated", value: "rating" },
+  { label: "Price: Low to High", value: "price_asc" },
+  { label: "Price: High to Low", value: "price_desc" },
+];
+
+function parseDurationHours(durationStr = "") {
+  const matchH = String(durationStr).match(/(\d+(?:\.\d+)?)\s*h/i);
+  const matchM = String(durationStr).match(/(\d+)\s*m/i);
+  const hours = matchH ? parseFloat(matchH[1]) : 0;
+  const mins = matchM ? parseInt(matchM[1], 10) / 60 : 0;
+  return hours + mins;
+}
+
 function Explore() {
-    const navigate = useNavigate();
-    const location = useLocation();
-    const pathname = location.pathname.split("/").filter((x) => x);
-    const { t } = useTranslation();
-    const [currentPage, setCurrentPage] = useState(1);
-    const explore = [
-        {
-            id: 1,
-            image: "/photo_icons/Healthcare.png",
-            title: "Healthcare",
-        },
-        {
-            id: 2,
-            image: "/photo_icons/Computer Science.png",
-            title: "Computer Science",
-        },
-        {
-            id: 3,
-            image: "/photo_icons/Data Science.png",
-            title: "Data Science",
-        },
-        {
-            id: 4,
-            image: "/photo_icons/Artificial Intelligence.png",
-            title: "Artificial Intelligence",
-        },
-        {
-            id: 5,
-            image: "/photo_icons/Business.png",
-            title: "Business",
-        },
-        {
-            id: 6,
-            image: "/photo_icons/Marketing.png",
-            title: "Marketing",
-        },
-        {
-            id: 7,
-            image: "/photo_icons/Graphic Design.png",
-            title: "Graphic Design",
-        },
-        {
-            id: 8,
-            image: "/photo_icons/Web Development.png",
-            title: "Web Development",
-        },
-        {
-            id: 9,
-            image: "/photo_icons/Game Development.png",
-            title: "Game Development",
-        },
-        {
-            id: 10,
-            image: "/photo_icons/Mobile Development.png",
-            title: "Mobile Development",
-        },
-        {
-            id: 11,
-            image: "/photo_icons/UIUX Design.png",
-            title: "UI / UX Design",
-        },
-        {
-            id: 12,
-            image: "/photo_icons/3D Modeling & Animation.png",
-            title: "3D Modeling & Animation",
-        },
-        {
-            id: 13,
-            image: "/photo_icons/Photography & Videography.png",
-            title: "Photography & Videography",
-        },
-    ]
-    const courses = [
-        {
-            id: 1,
-            image: "/Photo/Adobe Illustrator logo design.png",
-            title: "Adobe Illustrator Logo Design",
-            price: "$50",
-            rating: "5.0",
-            category: "Graphic Design",
-            instructor: "Dimitri Abdelhak",
-            duration: "1h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 2,
-            image: "/Photo/Adobe Photoshop - Social media designs.png",
-            title: "Adobe Photoshop - Social media designs",
-            price: "$50",
-            rating: "5.0",
-            category: "Graphic Design",
-            instructor: "Dimitri Abdelhak",
-            duration: "1h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 3,
-            image: "/Photo/Adobe InDesign - Book cover designs.png",
-            title: "Adobe InDesign - Book cover designs",
-            price: "$50",
-            rating: "5.0",
-            category: "Graphic Design",
-            instructor: "Dimitri Abdelhak",
-            duration: "1h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 4,
-            image: "/Photo/Adobe Premiere pro - Advertisements.png",
-            title: "Adobe Premiere pro - Advertisements",
-            price: "$100",
-            rating: "4.1",
-            category: "Graphic Design",
-            instructor: "Alex Johnson",
-            duration: "1h 30m",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_2.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 5,
-            image: "/Photo/Adobe After effects-Motion Graphics.png",
-            title: "Adobe After effects - Motion Graphics",
-            price: "$50",
-            rating: "4.5",
-            category: "Graphic Design",
-            instructor: "George Smith",
-            duration: "1h 30m",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_3.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 6,
-            image: "/Photo/Adobe Audition-Acoustic engineering.png",
-            title: "Adobe Audition-Acoustic engineering",
-            price: "$50",
-            rating: "4.5",
-            category: "Graphic Design",
-            instructor: "Adam Smith",
-            duration: "1h 30m",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_4.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 7,
-            image: "/Photo/Adobe Illustrator logo design.png",
-            title: "Advanced Logo Illustration",
-            price: "$75",
-            rating: "4.8",
-            category: "Graphic Design",
-            instructor: "Dimitri Abdelhak",
-            duration: "2h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 8,
-            image: "/Photo/Adobe Photoshop - Social media designs.png",
-            title: "Social Media Masterclass",
-            price: "$40",
-            rating: "4.9",
-            category: "Graphic Design",
-            instructor: "Alex Johnson",
-            duration: "3h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_2.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 9,
-            image: "/Photo/Adobe InDesign - Book cover designs.png",
-            title: "Editorial Design Basics",
-            price: "$60",
-            rating: "4.7",
-            category: "Graphic Design",
-            instructor: "George Smith",
-            duration: "2h 30m",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_3.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 10,
-            image: "/Photo/Adobe Premiere pro - Advertisements.png",
-            title: "Video Editing Essentials",
-            price: "$120",
-            rating: "4.6",
-            category: "Graphic Design",
-            instructor: "Adam Smith",
-            duration: "4h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_4.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 11,
-            image: "/Photo/Python.jfif",
-            title: "Python for Data Science",
-            price: "$60",
-            rating: "3",
-            category: "Data Science",
-            instructor: "Sophia Rodriguez",
-            duration: "3h",
-            level: "Advanced",
-            instructorImage: "/Photo/women_1.jfif",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 12,
-            image: "/Photo/SQL.jfif",
-            title: "SQL for Data Science",
-            price: "$30",
-            rating: "3.4",
-            category: "Data Science",
-            instructor: "Sophia Rodriguez",
-            duration: "1.5h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_1.jfif",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 13,
-            image: "/Photo/Statistics.jfif",
-            title: "Statistics for Data Science",
-            price: "$90",
-            rating: "4",
-            category: "Data Science",
-            instructor: "Sophia Rodriguez",
-            duration: "2h",
-            level: "Intermediate",
-            instructorImage: "/Photo/women_1.jfif",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 14,
-            image: "/Photo/mathematics.webp",
-            title: "Mathematics for Data Science",
-            price: "$120",
-            rating: "4.2",
-            category: "Data Science",
-            instructor: "Ahmed Mansour",
-            duration: "4.2h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_5.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 15,
-            image: "/Photo/data engineering.jfif",
-            title: "Data Engineering",
-            price: "$220",
-            rating: "4.5",
-            category: "Data Science",
-            instructor: "Hassan Mostafa",
-            duration: "6.5h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_6.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 16,
-            image: "/Photo/Machine Learning.jfif",
-            title: "Machine Learning",
-            price: "$150",
-            rating: "4.7",
-            category: "Artificial Intelligence",
-            instructor: "George Washington",
-            duration: "7h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_7.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 17,
-            image: "/Photo/data_analytics.jfif",
-            title: "Data Analytics",
-            price: "$150",
-            rating: "4.7",
-            category: "Data Science",
-            instructor: "Ahmed Mansour",
-            duration: "7h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_5.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 18,
-            image: "/Photo/JavaScript.jfif",
-            title: "Java script for web development",
-            price: "$150",
-            rating: "4.7",
-            category: "Web Development",
-            instructor: "Hassan Mostafa",
-            duration: "7h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_6.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 19,
-            image: "/Photo/Java.jfif",
-            title: "Core and Advanced JAVA",
-            price: "$250",
-            rating: "4.9",
-            category: "Computer Science",
-            instructor: "George Washington",
-            duration: "12h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_7.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 20,
-            image: "/Photo/C++.jfif",
-            title: "Core and Advanced C++",
-            price: "$220",
-            rating: "4.8",
-            category: "Computer Science",
-            instructor: "George Washington",
-            duration: "5h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_7.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 21,
-            image: "/Photo/CC.jfif",
-            title: "C# Programming",
-            price: "$220",
-            rating: "3.8",
-            category: "Computer Science",
-            instructor: "Sarah Johnson",
-            duration: "5h",
-            level: "Intermediate",
-            instructorImage: "/Photo/women_2.jfif",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 22,
-            image: "/Photo/C.jfif",
-            title: "C Programming",
-            price: "$150",
-            rating: "4.7",
-            category: "Computer Science",
-            instructor: "Sarah Johnson",
-            duration: "5h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_2.jfif",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 23,
-            image: "/Photo/Public Health.jfif",
-            title: "Public Health",
-            price: "$150",
-            rating: "4.7",
-            category: "Healthcare",
-            instructor: "Rawand Issa",
-            duration: "5h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 24,
-            image: "/Photo/Mental Health.webp",
-            title: "Mental Health",
-            price: "$250",
-            rating: "4.7",
-            category: "Healthcare",
-            instructor: "Rawand Issa",
-            duration: "5h",
-            level: "Intermediate",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 25,
-            image: "/Photo/Preventive Care.jfif",
-            title: "Preventive Care",
-            price: "$50",
-            rating: "3.2",
-            category: "Healthcare",
-            instructor: "Rawand Issa",
-            duration: "3h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 26,
-            image: "/Photo/Medical Services.webp",
-            title: "Medical Services",
-            price: "$150",
-            rating: "4.0",
-            category: "Healthcare",
-            instructor: "Rawand Issa",
-            duration: "4h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 27,
-            image: "/Photo/deep learning.jfif",
-            title: "Deep Learning",
-            price: "$250",
-            rating: "4.9",
-            category: "Artificial Intelligence",
-            instructor: "Hassan Mostafa",
-            duration: "9h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_6.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 28,
-            image: "/Photo/algorithms.jfif",
-            title: "Algorithms",
-            price: "$150",
-            rating: "4.0",
-            category: "Artificial Intelligence",
-            instructor: "Hassan Mostafa",
-            duration: "4h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_6.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 29,
-            image: "/Photo/OOP.jfif",
-            title: "OOP",
-            price: "$150",
-            rating: "4.0",
-            category: "Computer Science",
-            instructor: "Hossam Al-Sater",
-            duration: "6h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_8.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 30,
-            image: "/Photo/Entrepreneurship.jfif",
-            title: "Entrepreneurship",
-            price: "$150",
-            rating: "4.0",
-            category: "Business",
-            instructor: "Ahmed Moussa",
-            duration: "6h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 31,
-            image: "/Photo/Accounting.jfif",
-            title: "Accounting",
-            price: "$150",
-            rating: "4.0",
-            category: "Business",
-            instructor: "Ahmed Moussa",
-            duration: "6h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 32,
-            image: "/Photo/social media marketing.jfif",
-            title: "Social Media Marketing",
-            price: "$150",
-            rating: "4.0",
-            category: "Marketing",
-            instructor: "Abdullah Samer",
-            duration: "6h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_2.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 33,
-            image: "/Photo/digital marketing.jfif",
-            title: "Digital Marketing",
-            price: "$100",
-            rating: "4.3",
-            category: "Marketing",
-            instructor: "Abdullah Samer",
-            duration: "5.5h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_2.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 34,
-            image: "/Photo/html&css.jfif",
-            title: "HTML&CSS",
-            price: "$50",
-            rating: "4.1",
-            category: "Web Development",
-            instructor: "Rawand Issa",
-            duration: "5.5h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 35,
-            image: "/Photo/ReactJs.jfif",
-            title: "React.js",
-            price: "$70",
-            rating: "4.4",
-            category: "Web Development",
-            instructor: "Rawand Issa",
-            duration: "8h",
-            level: "Advanced",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 36,
-            image: "/Photo/ExpressJs&NodeJs.jfif",
-            title: "Express.Js & Node.Js",
-            price: "$100",
-            rating: "4.6",
-            category: "Web Development",
-            instructor: "Rawand Issa",
-            duration: "9h",
-            level: "Intermediate",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 37,
-            image: "/Photo/react native.jfif",
-            title: "React Native",
-            price: "$120",
-            rating: "4.7",
-            category: "Mobile Development",
-            instructor: "Rawand Issa",
-            duration: "9h",
-            level: "Intermediate",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 38,
-            image: "/Photo/flutter.jfif",
-            title: "Flutter",
-            price: "$150",
-            rating: "4.8",
-            category: "Mobile Development",
-            instructor: "Soran Wshyar",
-            duration: "9h",
-            level: "Intermediate",
-            instructorImage: "/Photo/man_suites_3.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 39,
-            image: "/Photo/Kotlin.jfif",
-            title: "Kotlin",
-            price: "$200",
-            rating: "4.9",
-            category: "Mobile Development",
-            instructor: "Soran Wshyar",
-            duration: "10h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_3.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 40,
-            image: "/Photo/Swift.jfif",
-            title: "Swift",
-            price: "$20",
-            rating: "2.9",
-            category: "Mobile Development",
-            instructor: "Soran Wshyar",
-            duration: "10h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_3.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 41,
-            image: "/Photo/figma.jfif",
-            title: "Figma",
-            price: "$80",
-            rating: "5",
-            category: "UI / UX Design",
-            instructor: "Rawand Issa",
-            duration: "3h",
-            level: "Beginner",
-            instructorImage: "/Photo/women_suites_1.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 42,
-            image: "/Photo/UI Design.jfif",
-            title: "UI Design",
-            price: "$20",
-            rating: "4.5",
-            category: "UI / UX Design",
-            instructor: "Zyad Barzanji",
-            duration: "12h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_4.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 43,
-            image: "/Photo/UX design.jfif",
-            title: "UX design",
-            price: "$50",
-            rating: "4.5",
-            category: "UI / UX Design",
-            instructor: "Omed Jabar",
-            duration: "12h",
-            level: "Advanced",
-            instructorImage: "/Photo/man_suites_5.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-            path: "/Explore/Course"
-        },
-        {
-            id: 44,
-            image: "/Photo/Adobe_XD.jfif",
-            title: "Adobe XD",
-            price: "$20",
-            rating: "4.5",
-            category: "UI / UX Design",
-            instructor: "Zyad Barzanji",
-            duration: "12h",
-            level: "Beginner",
-            instructorImage: "/Photo/man_suites_4.jpg",
-            ratingIcon: <Star size={16} className="text-yellow-500 fill-yellow-500" />,
-            priceIcon: <CircleDollarSign size={18} className="text-gray-500" />,
-            durationIcon: <Clock size={18} className="text-gray-500" />,
-            levelIcon: <SlidersHorizontal size={18} className="text-gray-500" />,
-        },
-    ];
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { t } = useTranslation();
 
-    // خيارات التصفية المعروضة في شريط التصفية
-    const Fillter = [
-        {
-            id: 1,
-            title: "Price",
-            icon: "/photo_icons/price.png",
-            arrow: "/photo_icons/arrow-down.png",
-        },
-        {
-            id: 2,
-            title: "Time",
-            icon: "/photo_icons/Timing.png",
-            arrow: "/photo_icons/arrow-down.png",
-        },
-        {
-            id: 3,
-            title: "Level",
-            icon: "/photo_icons/Level.png",
-            arrow: "/photo_icons/arrow-down.png",
-        },
-        {
-            id: 4,
-            title: "Sort by",
-            icon: "/photo_icons/Sort by.png",
-            arrow: "/photo_icons/arrow-down.png",
-        },
-    ];
+  const initialCategory = location.state?.category || "All";
+  const initialSearch = location.state?.search || location.state?.query || "";
 
-    // حالات تتبع فتح القوائم المنسدلة للتصفية
-    const [FillterPrice, setFillterPrice] = useState(false);
-    const [FillterTime, setFillterTime] = useState(false);
-    const [FillterLevel, setFillterLevel] = useState(false);
-    const [FillterSortBy, setFillterSortBy] = useState(false);
+  const [allCourses, setAllCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-    // حالات الفلترة الحالية والبحث والتركيز على حقل الإدخال
-    const [selectedFilter, setSelectedFilter] = useState("");
-    const [searchQuery, setSearchQuery] = useState("");
-    const [isSearchFocused, setIsSearchFocused] = useState(false);
-    const searchInputRef = useRef(null);
+  const [search, setSearch] = useState(initialSearch);
+  const [category, setCategory] = useState(initialCategory);
+  const [priceRange, setPriceRange] = useState("all");
+  const [level, setLevel] = useState("All");
+  const [durationFilter, setDurationFilter] = useState("all");
+  const [sort, setSort] = useState("popular");
+  const [page, setPage] = useState(1);
 
-    /* مسح نص البحث وإعادة التركيز على حقل الإدخال */
-    const handleClearSearch = () => {
-        setSearchQuery("");
-        searchInputRef.current?.focus();
-    };
+  const loadCourses = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getAllCourses();
+      setAllCourses(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load courses from the server.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    /* التعامل مع الضغط على الأزرار في حقل البحث، مثل إلغاء البحث بالضغط على Escape */
-    const handleSearchKeyDown = (e) => {
-        if (e.key === "Escape") {
-            handleClearSearch();
-            searchInputRef.current?.blur();
-        }
-    };
-    const coursesPerPage = 9;
+  useEffect(() => {
+    loadCourses();
+  }, [loadCourses]);
 
-    /* إغلاق قوائم التصفية عند النقر خارج عنصر التصفية */
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (!event.target.closest('.filter-item-container')) {
-                setFillterPrice(false);
-                setFillterTime(false);
-                setFillterLevel(false);
-                setFillterSortBy(false);
-            }
-        };
+  const filteredCourses = useMemo(() => {
+    const q = search.trim().toLowerCase();
 
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
+    const list = allCourses.filter((course) => {
+      if (category !== "All") {
+        const courseCat = (course.category || "").toLowerCase();
+        const selectedCat = category.toLowerCase();
+        if (courseCat !== selectedCat) return false;
+      }
 
-    /* إعادة الصفحة الحالية إلى 1 عند تغيير التصفية أو البحث */
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [selectedFilter, searchQuery]);
+      if (level !== "All" && (course.level || "").toLowerCase() !== level.toLowerCase()) {
+        return false;
+      }
 
-    /* تصفية الدورات بناءً على نص البحث والتصفية المختارة (التصنيف، السعر، الوقت، المستوى) */
-    const filterCourses = courses.filter((course) => {
-        const matchesSearch = course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            course.instructor.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            course.category.toLowerCase().includes(searchQuery.toLowerCase());
+      const price = Number(course.price) || 0;
+      if (priceRange === "free" && price !== 0) return false;
+      if (priceRange === "under50" && (price === 0 || price >= 50)) return false;
+      if (priceRange === "50to75" && (price < 50 || price > 75)) return false;
+      if (priceRange === "over75" && price <= 75) return false;
 
-        if (!matchesSearch) return false;
-        if (!selectedFilter || selectedFilter === "All") return true;
+      if (durationFilter !== "all") {
+        const hrs = parseDurationHours(course.duration);
+        if (durationFilter === "short" && hrs >= 6) return false;
+        if (durationFilter === "medium" && (hrs < 6 || hrs > 12)) return false;
+        if (durationFilter === "long" && hrs <= 12) return false;
+      }
 
-        // Category Filter
-        const categories = explore.map(item => item.title);
-        if (categories.includes(selectedFilter)) {
-            return course.category === selectedFilter;
-        }
+      if (q) {
+        const haystack = [
+          course.title,
+          course.subtitle,
+          course.description,
+          course.category,
+          course.instructor?.name,
+          ...(course.tags || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
 
-        const price = parseInt(course.price.replace("$", ""));
-        const hours = parseInt(course.duration);
-
-        // Level Filters
-        if (["Beginner", "Intermediate", "Advanced"].includes(selectedFilter)) {
-            return course.level === selectedFilter;
-        }
-
-        // Price Filters
-        if (selectedFilter === "Less or equal than $50") return price <= 50;
-        if (selectedFilter === "More than $50") return price > 50;
-        if (selectedFilter === "More than $100") return price >= 100;
-
-        // Time Filters
-        if (selectedFilter === "Less than 10 hours") return hours < 10;
-        if (selectedFilter === "More than 10 hours") return hours > 10;
-        if (selectedFilter === "10 - 20 hours") return hours >= 10 && hours <= 20;
-
-        return true;
+      return true;
     });
 
-    // حساب عدد الصفحات ومؤشرات العناصر لعرض الدورات الحالية في الصفحة
-    const totalPagesCount = Math.ceil(filterCourses.length / coursesPerPage);
-    const indexOfLastCourse = currentPage * coursesPerPage;
-    const indexOfFirstCourse = indexOfLastCourse - coursesPerPage;
-    const currentCourses = filterCourses.slice(indexOfFirstCourse, indexOfLastCourse);
+    const sorted = [...list];
+    if (sort === "price_asc") sorted.sort((a, b) => (a.price || 0) - (b.price || 0));
+    else if (sort === "price_desc") sorted.sort((a, b) => (b.price || 0) - (a.price || 0));
+    else if (sort === "rating") sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    else if (sort === "popular") sorted.sort((a, b) => (b.studentsCount || 0) - (a.studentsCount || 0));
+    else sorted.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
-    return (
-        <div className="explore">
-            {/* Breadcrumbs */}
-            <nav className="breadcrumbs-nav">
-                <Link to="/Home" className="Breadcrumbs">
-                    {t("setting.home", "Home")}
-                </Link>
-                {pathname.map((value, index) => {
-                    const to = "/" + pathname.slice(0, index + 1).join("/");
-                    const isLast = index === pathname.length - 1;
-                    const translationKey = value.toLowerCase().replace("%20", "_").replace(" ", "_");
+    return sorted;
+  }, [allCourses, category, level, priceRange, durationFilter, search, sort]);
 
-                    return (
-                        <span key={to} style={{ display: 'flex', alignItems: 'center' }}>
-                            <span className="breadcrumb-separator">
-                                {t("setting.breadcrumb_separator", ">")}
-                            </span>
-                            {isLast ? (
-                                <span className="current-page">
-                                    {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                </span>
-                            ) : (
-                                <Link to={to} className="Breadcrumbs">
-                                    {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                </Link>
-                            )}
-                        </span>
-                    );
-                })}
-            </nav>
+  const totalPages = Math.max(1, Math.ceil(filteredCourses.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedCourses = filteredCourses.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
-            <div className="explore-container">
-                <div className="explore-header-section">
-                    <div className="explore-header">
-                        <h1>{t("explore.title", "Explore Courses")}</h1>
-                        <p>{t("explore.subtitle", "Discover thousands of courses to start learning something new today")}</p>
-                    </div>
-                    <div className="search-bar-container">
-                        <div
-                            className={`search-input-wrapper ${isSearchFocused ? "is-focused" : ""} ${searchQuery ? "has-value" : ""}`}
-                        >
-                            <span className="search-icon-badge" style={{ cursor: 'default' }} aria-hidden="true">
-                                <Search size={18} strokeWidth={2.25} style={{ opacity: 0.6 }} />
-                            </span>
-                            <input
-                                id="explore-search"
-                                ref={searchInputRef}
-                                type="search"
-                                enterKeyHint="search"
-                                autoComplete="off"
-                                placeholder={t("explore.search_placeholder", "Courses, skills, or instructors...")}
-                                className="explore-search-input"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                onFocus={() => setIsSearchFocused(true)}
-                                onBlur={() => setIsSearchFocused(false)}
-                                onKeyDown={handleSearchKeyDown}
-                                aria-label={t("explore.search_placeholder", "Courses, skills, or instructors...")}
-                            />
-                            {searchQuery && (
-                                <button
-                                    type="button"
-                                    className="search-clear-btn"
-                                    onClick={handleClearSearch}
-                                    aria-label={t("explore.clear_search", "Clear")}
-                                >
-                                    <X size={16} strokeWidth={2.5} />
-                                </button>
-                            )}
-                        </div>
-                        {searchQuery && (
-                            <p className="search-live-hint" role="status">
-                                {t("explore.searching_for", "Filtering results for")}{" "}
-                                <strong>&ldquo;{searchQuery}&rdquo;</strong>
-                            </p>
-                        )}
-                    </div>
-                </div>
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    category !== "All" ||
+    priceRange !== "all" ||
+    level !== "All" ||
+    durationFilter !== "all";
 
-                <div className="explore-content">
-                    <div
-                        className={`explore-item ${selectedFilter === "All" || selectedFilter === "" ? "active" : ""}`}
-                        onClick={() => setSelectedFilter("All")}
-                    >
-                        <p className="explore-item-text">All Categories</p>
-                    </div>
-                    {explore.map((item) => (
-                        <div
-                            className={`explore-item ${selectedFilter === item.title ? "active" : ""}`}
-                            key={item.id}
-                            onClick={() => setSelectedFilter(item.title)}
-                        >
-                            <div className="explore-item-icon">
-                                <img src={item.image} alt={item.title} />
-                            </div>
-                            <p className="explore-item-text">{item.title}</p>
-                        </div>
-                    ))}
-                </div>
+  const resetFilters = () => {
+    setSearch("");
+    setCategory("All");
+    setPriceRange("all");
+    setLevel("All");
+    setDurationFilter("all");
+    setSort("popular");
+    setPage(1);
+  };
 
-                <div className="explore-content-courses">
-                    <div className="courses-toolbar">
-                        <div className="courses-toolbar-info">
-                            <h3 className="total-courses">
-                                {t("explore.showing", "Showing")}{" "}
-                                <span className="results-highlight">{filterCourses.length}</span>{" "}
-                                {t("explore.results", "results")}
-                            </h3>
-                            <p className="courses-toolbar-hint">
-                                {t("explore.filter_hint", "Refine your search with the filters below")}
-                            </p>
-                        </div>
-                        <div className="courses-container-fillter">
-                            {Fillter.map((item) => (
-                                <div key={item.id} className="filter-item-container">
-                                    <div
-                                        className={`courses-container-fillter-item ${(
-                                            (item.title === "Price" && FillterPrice) ||
-                                            (item.title === "Time" && FillterTime) ||
-                                            (item.title === "Level" && FillterLevel) ||
-                                            (item.title === "Sort by" && FillterSortBy)
-                                        ) ? 'active' : ''}`}
-                                        onClick={() => {
-                                            if (item.title === "Price") {
-                                                setFillterPrice(!FillterPrice);
-                                                setFillterTime(false);
-                                                setFillterLevel(false);
-                                                setFillterSortBy(false);
-                                            }
-                                            if (item.title === "Time") {
-                                                setFillterTime(!FillterTime);
-                                                setFillterPrice(false);
-                                                setFillterLevel(false);
-                                                setFillterSortBy(false);
-                                            }
-                                            if (item.title === "Level") {
-                                                setFillterLevel(!FillterLevel);
-                                                setFillterPrice(false);
-                                                setFillterTime(false);
-                                                setFillterSortBy(false);
-                                            }
-                                            if (item.title === "Sort by") {
-                                                setFillterSortBy(!FillterSortBy);
-                                                setFillterPrice(false);
-                                                setFillterTime(false);
-                                                setFillterLevel(false);
-                                            }
-                                        }}
-                                    >
-                                        <span className="filter-icon-wrap">
-                                            <img src={item.icon} alt="" aria-hidden="true" />
-                                        </span>
-                                        <p className="courses-container-fillter-item-text">{item.title}</p>
-                                        <img
-                                            src={item.arrow}
-                                            alt="arrow"
-                                            className="filter-arrow"
-                                            style={{
-                                                transform: (
-                                                    (item.title === "Price" && FillterPrice) ||
-                                                    (item.title === "Time" && FillterTime) ||
-                                                    (item.title === "Level" && FillterLevel) ||
-                                                    (item.title === "Sort by" && FillterSortBy)
-                                                ) ? 'rotate(180deg)' : 'rotate(0)'
-                                            }}
-                                        />
-                                    </div>
+  return (
+    <div style={{ maxWidth: "1320px", margin: "28px auto", padding: "0 20px 48px" }}>
+      <Breadcrumbs
+        items={[
+          { label: t("setting.home", "Home"), to: "/" },
+          { label: t("setting.explore", "Explore Courses") },
+        ]}
+      />
 
-                                    {(
-                                        (item.title === "Price" && FillterPrice) ||
-                                        (item.title === "Time" && FillterTime) ||
-                                        (item.title === "Level" && FillterLevel) ||
-                                        (item.title === "Sort by" && FillterSortBy)
-                                    ) && (
-                                            <div className="filter-dropdown">
-                                                {item.title === "Price" && (
-                                                    <>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("All"); setFillterPrice(false); }}>All Prices</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Less or equal than $50"); setFillterPrice(false); }}>Less or equal than $50</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("More than $50"); setFillterPrice(false); }}>More than $50</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("More than $100"); setFillterPrice(false); }}>More than $100</div>
-                                                    </>
-                                                )}
-                                                {item.title === "Time" && (
-                                                    <>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("All"); setFillterTime(false); }}>All Times</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Less than 10 hours"); setFillterTime(false); }}>Less than 10 hours</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("More than 10 hours"); setFillterTime(false); }}>More than 10 hours</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("10 - 20 hours"); setFillterTime(false); }}>10 - 20 hours</div>
-                                                    </>
-                                                )}
-                                                {item.title === "Level" && (
-                                                    <>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("All"); setFillterLevel(false); }}>All Levels</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Beginner"); setFillterLevel(false); }}>Beginner</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Intermediate"); setFillterLevel(false); }}>Intermediate</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Advanced"); setFillterLevel(false); }}>Advanced</div>
-                                                    </>
-                                                )}
-                                                {item.title === "Sort by" && (
-                                                    <>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("All"); setFillterSortBy(false); }}>All Sorts</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Newest"); setFillterSortBy(false); }}>Newest</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Oldest"); setFillterSortBy(false); }}>Oldest</div>
-                                                        <div className="filter-option" onClick={() => { setSelectedFilter("Most Popular"); setFillterSortBy(false); }}>Most Popular</div>
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                    <div className="courses-container">
-                        {currentCourses.length > 0 ? (
-                            currentCourses.map((course) => {
-                                return (
-                                    <div className="explore-course-item" key={course.id} onClick={() => {
-                                        if (course.title === "Adobe Illustrator Logo Design") {
-                                            navigate("/Explore/Course");
-                                        }
-                                    }}>
-                                        <div className="course-item-image">
-                                            <img src={course.image} alt={course.title} />
-                                            <div className="course-category-badge">{course.category}</div>
-                                        </div>
-                                        <div className="course-info">
-                                            <h3 className="course-title">{course.title}</h3>
-                                            <div className="course-info-PRL">
-                                                <div className="course-info-PRL-item">
-                                                    <div className="course-price-icon">{course.priceIcon}</div>
-                                                    <p className="course-price">{course.price}</p>
-                                                </div>
-                                                <div className="course-info-PRL-item">
-                                                    <div className="course-duration-icon">{course.durationIcon}</div>
-                                                    <p className="course-duration">{course.duration}</p>
-                                                </div>
-                                                <div className="course-info-PRL-item">
-                                                    <div className="course-level-icon">{course.levelIcon}</div>
-                                                    <p className="course-level">{course.level}</p>
-                                                </div>
-                                            </div>
-                                            <div className="course-info-IR">
-                                                <div className="course-info-IR-item">
-                                                    <img src={course.instructorImage} alt="instructor" />
-                                                    <p className="course-instructor">{course.instructor}</p>
-                                                </div>
-                                                <div className="course-info-IR-item">
-                                                    <div className="course-rating-icon">{course.ratingIcon}</div>
-                                                    <p className="course-rating">{course.rating}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )
-                            })
-                        ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', height: '300px', color: '#666363', gap: '20px', gridColumn: '1 / -1' }}>
-                                <img src="/photo_icons/book.png" alt="No Results" style={{ width: '80px', opacity: '0.5' }} />
-                                <h3 style={{ fontSize: '28px' }}>No results found</h3>
-                                <p style={{ fontSize: '20px' }}>Try adjusting your search or filters.</p>
-                            </div>
-                        )}
-                    </div>
-                </div>
-                {totalPagesCount > 1 && (
-                    <div className="courses-container-footer">
-                        <div className="page-number-item-arrow" onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}>
-                            <ChevronLeft size={30} />
-                        </div>
+      <div style={{ marginBottom: "24px" }}>
+        <h1 style={{ fontSize: "clamp(1.75rem, 3vw, 2.25rem)", marginBottom: "8px" }}>
+          {t("setting.explore", "Explore Courses")}
+        </h1>
+        <p style={{ margin: 0 }}>
+          Discover expert-led courses across design, engineering, data, business, and more.
+        </p>
+      </div>
 
-                        {Array.from({ length: totalPagesCount }, (_, i) => i + 1).map((pageNumber) => {
-                            return (
-                                <div className={`page-number ${currentPage === pageNumber ? "active" : ""}`} key={pageNumber} onClick={() => setCurrentPage(pageNumber)}>
-                                    <p>{pageNumber}</p>
-                                </div>
-                            )
-                        })}
-                        <div className="page-number-item-arrow" onClick={() => setCurrentPage(Math.min(totalPagesCount, currentPage + 1))}>
-                            <ChevronRight size={30} />
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
-    );
+      {/* Category Chips */}
+      <div
+        style={{
+          display: "flex",
+          gap: "10px",
+          overflowX: "auto",
+          paddingBottom: "10px",
+          marginBottom: "20px",
+        }}
+        role="tablist"
+        aria-label="Course categories"
+      >
+        {CATEGORIES.map((cat) => {
+          const active = category.toLowerCase() === cat.name.toLowerCase();
+          return (
+            <button
+              key={cat.name}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setCategory(cat.name);
+                setPage(1);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                padding: "8px 16px",
+                borderRadius: "9999px",
+                border: `1px solid ${active ? "var(--brand)" : "var(--border)"}`,
+                backgroundColor: active ? "var(--brand)" : "var(--bg-card)",
+                color: active ? "#ffffff" : "var(--text-primary)",
+                fontSize: "0.88rem",
+                fontWeight: 500,
+                whiteSpace: "nowrap",
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              {cat.icon && (
+                <img
+                  src={cat.icon}
+                  alt=""
+                  aria-hidden="true"
+                  style={{ width: "16px", height: "16px", objectFit: "contain" }}
+                />
+              )}
+              <span>{cat.name}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Search & Filter Toolbar */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(220px, 1.8fr) repeat(4, minmax(140px, 1fr))",
+          gap: "12px",
+          alignItems: "center",
+          marginBottom: "18px",
+        }}
+        className="explore-toolbar"
+      >
+        <SearchBar
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder="Search courses, instructors, or topics..."
+          ariaLabel="Search courses"
+        />
+        <FilterDropdown
+          label="Price"
+          value={priceRange}
+          options={PRICE_OPTIONS}
+          onChange={(val) => {
+            setPriceRange(val);
+            setPage(1);
+          }}
+        />
+        <FilterDropdown
+          label="Level"
+          value={level}
+          options={LEVEL_OPTIONS}
+          onChange={(val) => {
+            setLevel(val);
+            setPage(1);
+          }}
+        />
+        <FilterDropdown
+          label="Duration"
+          value={durationFilter}
+          options={DURATION_OPTIONS}
+          onChange={(val) => {
+            setDurationFilter(val);
+            setPage(1);
+          }}
+        />
+        <FilterDropdown
+          label="Sort"
+          value={sort}
+          options={SORT_OPTIONS}
+          onChange={(val) => {
+            setSort(val);
+            setPage(1);
+          }}
+        />
+      </div>
+
+      {/* Results Count + Clear */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "10px",
+          marginBottom: "20px",
+          color: "var(--text-secondary)",
+          fontSize: "0.92rem",
+        }}
+      >
+        <span>
+          Showing <strong>{filteredCourses.length}</strong>{" "}
+          {filteredCourses.length === 1 ? "course" : "courses"}
+          {category !== "All" ? ` in ${category}` : ""}
+        </span>
+        {hasActiveFilters && (
+          <Button variant="ghost" size="sm" onClick={resetFilters}>
+            <RotateCcw size={14} />
+            <span>Reset Filters</span>
+          </Button>
+        )}
+      </div>
+
+      {/* Main Grid */}
+      {loading ? (
+        <LoadingState message="Loading courses..." />
+      ) : error ? (
+        <ErrorMessage message={error} onRetry={loadCourses} />
+      ) : paginatedCourses.length === 0 ? (
+        <EmptyState
+          title="No matching courses"
+          message="Try adjusting your search or clearing one of your active filters."
+          actionLabel={hasActiveFilters ? "Reset Filters" : undefined}
+          onAction={hasActiveFilters ? resetFilters : undefined}
+        />
+      ) : (
+        <>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(275px, 1fr))",
+              gap: "20px",
+            }}
+          >
+            {paginatedCourses.map((course) => (
+              <CourseCard
+                key={course._id}
+                course={course}
+                className="home-course-item"
+                onClick={() => navigate(`/courses/${course._id}`, { state: { course } })}
+              />
+            ))}
+          </div>
+
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={(nextPage) => {
+              setPage(nextPage);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
 }
+
 export default Explore;

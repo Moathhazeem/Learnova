@@ -6,6 +6,10 @@ require('dotenv').config();
 
 const authRoutes = require('./routes/auth');
 const courseRoutes = require('./routes/courses');
+const publicRoutes = require('./routes/public');
+const assignmentRoutes = require('./routes/assignments');
+const instructorRoutes = require('./routes/instructor');
+const messageRoutes = require('./routes/messages');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -26,6 +30,10 @@ app.get('/api/health', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/public', publicRoutes);
+app.use('/api/assignments', assignmentRoutes);
+app.use('/api/instructor', instructorRoutes);
+app.use('/api/messages', messageRoutes);
 
 // 404 & centralized error handler
 app.use(notFoundHandler);

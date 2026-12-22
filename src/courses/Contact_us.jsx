@@ -14,6 +14,8 @@ import countryList from 'react-select-country-list';
 
 import 'react-phone-number-input/style.css';
 import './Contact_us.css';
+import { submitContactMessage } from '../services/api';
+import Toast from '../components/Toast';
 
 /**
  * المكون الرئيسي لصفحة "اتصل بنا" (Contact Us)
@@ -36,6 +38,47 @@ function Contact_us() {
         message: '',
         subjects: []
     });
+    const [submitting, setSubmitting] = useState(false);
+    const [notice, setNotice] = useState(null);
+
+    const showNotice = (type, text) => {
+        setNotice({ type, text });
+        setTimeout(() => setNotice(null), 4000);
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!formData.firstName.trim() || !formData.email.trim() || !formData.message.trim()) {
+            showNotice('error', 'Please fill in your first name, email, and message.');
+            return;
+        }
+        setSubmitting(true);
+        try {
+            const res = await submitContactMessage({
+                firstName: formData.firstName.trim(),
+                lastName: formData.lastName.trim(),
+                email: formData.email.trim(),
+                phone: formData.phone || '',
+                location: formData.location?.label || '',
+                subjects: formData.subjects,
+                message: formData.message.trim(),
+            });
+            showNotice('success', res?.message || 'Message sent successfully!');
+            setFormData({
+                firstName: '',
+                lastName: '',
+                email: '',
+                phone: '',
+                location: null,
+                message: '',
+                subjects: [],
+            });
+        } catch (err) {
+            showNotice('error', err.response?.data?.message || 'Failed to send message. Please try again.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     /**
      * يقوم بتنسيق خيارات الدول في قائمة الاختيار لإظهار العلم واسم الدولة معاً.
@@ -82,10 +125,11 @@ function Contact_us() {
 
     return (
         <div className="contact-page-wrapper">
+            <Toast notice={notice} onClose={() => setNotice(null)} />
             <div className="contact-page-container">
                 {/* توليد مسار التنقل (Breadcrumbs) ديناميكياً بناءً على مسار الصفحة الحالي */}
                 <nav className="contact-page-breadcrumbs-nav">
-                    <Link to="/Home" className="contact-page-breadcrumb-item">
+                    <Link to="/" className="contact-page-breadcrumb-item">
                         {t("setting.home", "Home")}
                     </Link>
                     {pathname.map((value, index) => {
@@ -123,7 +167,7 @@ function Contact_us() {
                     {/* العمود الأيسر: نموذج الاتصال */}
                     <div className="contact-page-form-container">
                         <div className="contact-page-form-card">
-                            <form className="contact-page-form">
+                            <form className="contact-page-form" onSubmit={handleSubmit}>
                                 <div className="contact-page-form-row">
                                     <div className="contact-page-form-group">
                                         <label>{t("contact.first_name", "First name")}</label>
@@ -246,8 +290,8 @@ function Contact_us() {
                                     </div>
                                 </div>
 
-                                <button type="submit" className="contact-page-send-message-btn">
-                                    <span>{t("contact.send_message", "Send message")}</span>
+                                <button type="submit" className="contact-page-send-message-btn" disabled={submitting}>
+                                    <span>{submitting ? t("contact.sending", "Sending...") : t("contact.send_message", "Send message")}</span>
                                     <Send size={18} />
                                 </button>
                             </form>

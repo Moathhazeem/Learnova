@@ -78,7 +78,7 @@ function AboutUs() {
             id: 2,
             name: "Sarah Ahmed",
             description: "The courses on Learnova are excellent and reliable, and I understood many concepts that I struggled with on other platforms. I loved the practical exercises and real-life examples that help to apply what I learned directly.",
-            image: "Photo/women_1.jfif"
+            image: "/Photo/women_1.jfif"
         },
         {
             id: 3,
@@ -90,7 +90,7 @@ function AboutUs() {
             id: 4,
             name: "Aisha Mohamed",
             description: "The trainers are professional and the content is wonderfully organized, with practical examples that make learning fun and realistic. I advise anyone who wants to develop their skills to start with Learnova immediately.",
-            image: "Photo/women_2.jfif"
+            image: "/Photo/women_2.jfif"
         },
         {
             id: 5,
@@ -102,7 +102,7 @@ function AboutUs() {
             id: 6,
             name: "Aya Mohamed",
             description: "The Learnova platform is flexible and easy to use. I loved the learning experience on it because it combines quality and flexibility. The videos, additional resources, and practical lessons helped me fully understand.",
-            image: "Photo/women_3.jfif"
+            image: "/Photo/women_3.jfif"
         },
     ];
 

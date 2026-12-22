@@ -1,607 +1,758 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import { useState, useEffect, useCallback } from "react";
+import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
 import {
-    PlayCircle,
-    ShieldCheck,
-    Monitor,
-    Award,
-    Heart,
-    ChevronDown,
-    Star,
-    ThumbsUp,
-    ThumbsDown,
-    Reply,
-    Globe,
-    Languages,
-    Tag,
-    X
-} from 'lucide-react';
+  PlayCircle,
+  CheckCircle2,
+  Clock,
+  SlidersHorizontal,
+  Star,
+  Heart,
+  ShoppingCart,
+  ChevronDown,
+  Globe,
+  Calendar,
+  Reply,
+  FileText,
+  BookOpen,
+} from "lucide-react";
+import {
+  getCourseById,
+  getCourseReviews,
+  submitCourseReview,
+  replyToCourseReview,
+  toggleSaveCourse,
+  addToCart,
+  getSavedCourses,
+} from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import {
+  Breadcrumbs,
+  LoadingState,
+  ErrorMessage,
+  EmptyState,
+  Toast,
+  Button,
+  TextArea,
+  FormField,
+  resolveImageUrl,
+} from "../components";
+import "./Course.css";
 
-import './Course.css';
-
-/**
- * المكون الرئيسي لصفحة تفاصيل الدورة التدريبية، يعرض معلومات الدورة، متطلباتها، محتواها، وآراء الطلاب مع إمكانية التعليق.
- */
 function Course() {
-    const { t } = useTranslation();
-    const location = useLocation();
-    const navigate = useNavigate();
+  const { courseId: paramId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { isAuthenticated, user } = useAuth();
 
-    // تحليل مسار الرابط الحالي لاستخدامه في مسار التنقل (Breadcrumbs)
-    const pathname = location.pathname.split("/").filter(x => x);
+  const resolvedId = paramId || location.state?.courseId || location.state?.course?._id;
 
-    // قائمة الفوائد أو المخرجات التعليمية للدورة
-    const BenfiteOfCourse = [
-        {
-            id: 1,
-            img: "/photo_icons/Done.png",
-            description: "Use Illustrator confidently to design vector-based logos"
-        },
-        {
-            id: 2,
-            img: "/photo_icons/Done.png",
-            description: "Develop strong logo concepts and convert them into clean visuals"
-        },
-        {
-            id: 3,
-            img: "/photo_icons/Done.png",
-            description: "Apply color theory and typography effectively"
-        },
-        {
-            id: 4,
-            img: "/photo_icons/Done.png",
-            description: "Create modern, simple, and professional logo styles"
-        },
-        {
-            id: 5,
-            img: "/photo_icons/Done.png",
-            description: "Export logos correctly for print, web, and clients"
-        },
-        {
-            id: 6,
-            img: "/photo_icons/Done.png",
-            description: "Build a mini-portfolio of your own logo designs"
+  const [course, setCourse] = useState(location.state?.course || null);
+  const [loading, setLoading] = useState(!location.state?.course && Boolean(resolvedId));
+  const [error, setError] = useState(null);
+
+  const [reviews, setReviews] = useState([]);
+  const [openSections, setOpenSections] = useState({});
+  const [isSaved, setIsSaved] = useState(false);
+  const [cartBusy, setCartBusy] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  // Review form state
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+
+  // Nested reply state
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [replyText, setReplyText] = useState("");
+  const [replySubmitting, setReplySubmitting] = useState(false);
+
+  const showNotice = (type, text) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 3500);
+  };
+
+  const loadData = useCallback(async () => {
+    if (!resolvedId) {
+      setLoading(false);
+      setError("No course selected. Browse our catalog to view course details.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const [courseRes, reviewsRes] = await Promise.all([
+        getCourseById(resolvedId),
+        getCourseReviews(resolvedId).catch(() => ({ data: [] })),
+      ]);
+      if (courseRes?.data) {
+        setCourse(courseRes.data);
+        if (courseRes.data.sections?.length > 0) {
+          setOpenSections({ 0: true });
         }
-    ];
+      }
+      setReviews(Array.isArray(reviewsRes?.data) ? reviewsRes.data : []);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load course details.");
+    } finally {
+      setLoading(false);
+    }
+  }, [resolvedId]);
 
-    // قائمة المتطلبات الأساسية للالتحاق بالدورة
-    const RequirementsOfCourse = [
-        {
-            id: 1,
-            description: "A computer or laptop capable of running Adobe Illustrator.",
-        },
-        {
-            id: 2,
-            description: "An installed copy of Adobe Illustrator (preferably the latest version or CC).",
-        },
-        {
-            id: 3,
-            description: "Basic knowledge of using a computer (opening programs, using a mouse and keyboard).",
-        },
-        {
-            id: 4,
-            description: "No prior experience in design or other design software is required.",
-        },
-    ];
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
-    // قائمة الأقسام والمواضيع التي تغطيها الدورة
-    const CourseContent = [
-        {
-            id: 1,
-            description: "Introduction and basics of Illustrator",
-            details: "Overview of Illustrator interface, tools, and basic concepts of vector design. Learn how to set up your workspace for maximum efficiency."
-        },
-        {
-            id: 2,
-            description: "Shapes and gradients",
-            details: "Mastering the Pen Tool, shape builder, and creating complex gradients for depth. Understand how to combine basic shapes to create complex icons."
-        },
-        {
-            id: 3,
-            description: "Texts and typography",
-            details: "Working with character styles, typography layout, and converting text to outlines. Learn how to choose the right fonts for your brand identity."
-        },
-        {
-            id: 4,
-            description: "Advanced tools and design techniques",
-            details: "Using masks, effects, and advanced path manipulations for professional results. Explore the power of the appearance panel and graphic styles."
-        },
-        {
-            id: 5,
-            description: "Designing a complete logo step by step",
-            details: "A step-by-step walkthrough of creating a brand logo from sketch to vector. From initial concept and sketching to final vector refinement."
-        },
-        {
-            id: 6,
-            description: "Export and share work",
-            details: "Best practices for exporting files for web, print, and client handovers. Learn about different file formats like AI, EPS, SVG, and PNG."
+  useEffect(() => {
+    if (!isAuthenticated || !resolvedId) return;
+    let active = true;
+    getSavedCourses()
+      .then((res) => {
+        if (active && Array.isArray(res?.data)) {
+          setIsSaved(res.data.some((c) => (c._id || c) === resolvedId));
         }
-    ];
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, resolvedId]);
 
-    // الحالات المحلية (State) الخاصة بالتعامل مع واجهة المستخدم وتفاعل المستخدم
-    const [expandedContent, setExpandedContent] = useState(null);
-    const [rating, setRating] = useState(0);
-    const [comment, setComment] = useState("");
-    const [showMoreSpeak, setShowMoreSpeak] = useState(false);
-    const [showMoreWord, setShowMoreWord] = useState(false);
-    const [showMoreBenefits, setShowMoreBenefits] = useState(false);
-    const [replyToId, setReplyToId] = useState(null);
-    const [showRepliesId, setShowRepliesId] = useState(null);
-    const [replyText, setReplyText] = useState("");
-    const [isFavorite, setIsFavorite] = useState(false);
-    const [showCouponModal, setShowCouponModal] = useState(false);
-    const [couponCode, setCouponCode] = useState("");
-    const [commentsList, setCommentsList] = useState([
-        {
-            id: 1,
-            img: "/Photo/Profile.jfif",
-            name: "Jamez Ramiez",
-            rating: 5,
-            duration: "One day ago",
-            description: "Indeed, the course is excellent and explained everything to me in an easy way. I felt that I could design logos from scratch without any prior experience.",
-            likes: 50,
-            dislikes: 11,
-            repliesCount: 2,
-            replies: [
-                {
-                    id: 101,
-                    img: "/Photo/Profile.jfif",
-                    name: "Dimitri Abdelhak",
-                    isAuthor: true,
-                    duration: "20 hours ago",
-                    description: "Thank you Jamez! I'm glad you found the course helpful. Keep up the great work!",
-                },
-                {
-                    id: 102,
-                    img: "/Photo/Profile.jfif",
-                    name: "Sarah Smith",
-                    isAuthor: false,
-                    duration: "15 hours ago",
-                    description: "I agree, the vector tools explanation was top-notch!",
-                }
-            ]
-        },
-        {
-            id: 2,
-            img: "/Photo/Profile.jfif",
-            name: "Jane Doe",
-            rating: 4,
-            duration: "2 days ago",
-            description: "The instructor is very helpful and responsive.",
-            likes: 12,
-            dislikes: 2,
-            repliesCount: 1,
-            replies: [
-                {
-                    id: 201,
-                    img: "/Photo/Profile.jfif",
-                    name: "Dimitri Abdelhak",
-                    isAuthor: true,
-                    duration: "1 day ago",
-                    description: "Happy to help, Jane! Let me know if you have any more questions.",
-                }
-            ]
-        },
-    ]);
+  const requireAuth = () => {
+    if (!isAuthenticated) {
+      navigate("/login", { state: { from: location.pathname } });
+      return false;
+    }
+    return true;
+  };
 
-    /**
-     * إضافة تعليق وتقييم جديدين إلى قائمة تعليقات الدورة
-     */
-    const handleAddComment = () => {
-        if (!comment.trim()) return;
-        const newComment = {
-            id: Date.now(),
-            img: "/Photo/Profile.jfif",
-            name: "User", // Assuming a default user name
-            rating: rating,
-            duration: "Just now",
-            description: comment,
-            likes: 0,
-            dislikes: 0,
-            repliesCount: 0,
-            replies: []
-        };
-        setCommentsList([newComment, ...commentsList]);
+  const handleToggleWishlist = async () => {
+    if (!requireAuth() || !course?._id) return;
+    setSaveBusy(true);
+    try {
+      const res = await toggleSaveCourse(course._id);
+      setIsSaved(Boolean(res?.saved));
+      showNotice("success", res?.saved ? "Added to your wishlist." : "Removed from wishlist.");
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not update wishlist.");
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const handleAddToCart = async (goCheckout = false) => {
+    if (!requireAuth() || !course?._id) return;
+    setCartBusy(true);
+    try {
+      await addToCart(course._id);
+      if (goCheckout) {
+        navigate("/checkout", { state: { course } });
+      } else {
+        showNotice("success", "Course added to your cart.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not add course to cart.");
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!requireAuth() || !course?._id) return;
+    if (!comment.trim()) {
+      showNotice("error", "Please write a short review comment.");
+      return;
+    }
+    setReviewSubmitting(true);
+    try {
+      const res = await submitCourseReview(course._id, { rating, comment: comment.trim() });
+      if (res?.data) {
+        setReviews((prev) => {
+          const idx = prev.findIndex((r) => r._id === res.data._id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = res.data;
+            return copy;
+          }
+          return [res.data, ...prev];
+        });
+        setCourse((prev) =>
+          prev
+            ? {
+                ...prev,
+                rating: res.courseRating ?? prev.rating,
+                reviewsCount: res.reviewsCount ?? prev.reviewsCount,
+              }
+            : prev
+        );
         setComment("");
-        setRating(0);
-    };
+        showNotice("success", "Review published!");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Failed to save review.");
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
 
-    /**
-     * إضافة رد جديد على تعليق محدد في قائمة التعليقات
-     */
-    const handleAddReply = (commentId) => {
-        if (!replyText.trim()) return;
-        const newReply = {
-            id: Date.now(),
-            img: "/Photo/Profile.jfif",
-            name: "User",
-            duration: "Just now",
-            description: replyText,
-        };
-
-        setCommentsList(commentsList.map(c => {
-            if (c.id === commentId) {
-                return {
-                    ...c,
-                    replies: [...c.replies, newReply],
-                    repliesCount: c.repliesCount + 1
-                };
-            }
-            return c;
-        }));
+  const handleReplySubmit = async (reviewId) => {
+    if (!requireAuth() || !course?._id) return;
+    if (!replyText.trim()) return;
+    setReplySubmitting(true);
+    try {
+      const res = await replyToCourseReview(course._id, reviewId, {
+        comment: replyText.trim(),
+      });
+      if (res?.data) {
+        setReviews((prev) => prev.map((r) => (r._id === reviewId ? res.data : r)));
         setReplyText("");
-        setReplyToId(null);
-    };
+        setReplyingTo(null);
+        showNotice("success", "Reply posted.");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not post reply.");
+    } finally {
+      setReplySubmitting(false);
+    }
+  };
 
-    /**
-     * تطبيق كود الخصم (الكوبون) وإغلاق النافذة المنبثقة
-     */
-    const handleApplyCoupon = () => {
-        if (couponCode.trim()) {
-            setShowCouponModal(false);
-            setCouponCode("");
-        }
-    };
-
-    const language = ["English", "Spanish", "French", "German", "Italian"];
-
+  if (loading) {
     return (
-        <div className="course-page">
-            <div className="container">
-                {/* Breadcrumbs */}
-                <nav className="breadcrumbs-nav">
-                    <Link to="/Home" className="Breadcrumbs">
-                        {t("setting.home", "Home")}
-                    </Link>
-                    {/* إنشاء مسار التنقل (Breadcrumbs) ديناميكيًا بناءً على رابط الصفحة الحالي */}
-                    {pathname.map((value, index) => {
-                        const to = "/" + pathname.slice(0, index + 1).join("/");
-                        const isLast = index === pathname.length - 1;
-                        const translationKey = value.toLowerCase().replace("%20", "_").replace(" ", "_");
-
-                        return (
-                            <span key={to} style={{ display: 'flex', alignItems: 'center' }}>
-                                <span className="breadcrumb-separator">
-                                    {t("setting.breadcrumb_separator", ">")}
-                                </span>
-                                {isLast ? (
-                                    <span className="current-page">
-                                        {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                    </span>
-                                ) : (
-                                    <Link to={to} className="Breadcrumbs">
-                                        {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                    </Link>
-                                )}
-                            </span>
-                        );
-                    })}
-                </nav>
-                <div className="course-content" >
-                    <div className="course-content-left">
-                        <div className="course-content-left-header">
-                            <h3>{t("courses.Adobe_Illustrator_logos_design", "Adobe illustrator - logos design")}</h3>
-                            <p>{t("courses.Adobe_Illustrator_Logo_Design_Course_description", "This course gives you a practical,no-nonsense path to designing professional logos using Adobe Illustrator. You will learn how to build clean, scalable, and modern logos from scratch, starting with basic vector tools and moving toward full brand-ready designs. The focus is on real skills—concept creation, shape building, typography, color theory, and exporting final files for clients.")}</p>
-                        </div>
-                        <div className="course-content-left-body">
-                            <p className="name_teacher">Create by <Link to="/Teacher" style={{ color: "#0089EA", textDecoration: "underline" }}>Dimitri Abdelhak</Link></p>
-                            <p className="date">Last updated 1 / 1 / 2025</p>
-                            <p className="language_speak">
-                                <Globe size={18} /> {language[0]}
-                                {showMoreSpeak && ` , ${language.slice(1).join(", ")}`}
-                                <span
-                                    onClick={() => setShowMoreSpeak(!showMoreSpeak)}
-                                    style={{ color: "#0089EA", textDecoration: "underline", cursor: "pointer", marginLeft: "5px" }}
-                                >
-                                    {showMoreSpeak ? t("courses.show_less", "Show less") : "26 more"}
-                                </span>
-                            </p>
-                            <p className="language_word">
-                                <Languages size={18} /> {language[0]}
-                                {showMoreWord && ` , ${language.slice(1).join(", ")}`}
-                                <span
-                                    onClick={() => setShowMoreWord(!showMoreWord)}
-                                    style={{ color: "#0089EA", textDecoration: "underline", cursor: "pointer", marginLeft: "5px" }}
-                                >
-                                    {showMoreWord ? t("courses.show_less", "Show less") : "26 more"}
-                                </span>
-                            </p>
-                        </div>
-                        <div className="course-content-left" style={{ marginTop: "100px" }}>
-                            <div className="BenfiteOfCourse">
-                                <h3>{t("courses.What you'll learn", "What you'll learn")}</h3>
-                                <div className="BenfiteOfCourse-body" style={{ marginTop: "20px" }}>
-                                    {(showMoreBenefits ? BenfiteOfCourse : BenfiteOfCourse.slice(0, 4)).map((item) => (
-                                        <div key={item.id} className="BenfiteOfCourse-item">
-                                            <img src={item.img} alt="" />
-                                            <p>{item.description}</p>
-                                        </div>
-
-                                    ))}
-                                    <div className="show_more" onClick={() => setShowMoreBenefits(!showMoreBenefits)}>
-                                        <p>{showMoreBenefits ? t("courses.show_less", "Show less") : t("courses.show_more", "Show more")}</p>
-                                        <img
-                                            src="/photo_icons/arrow-down.png"
-                                            alt=""
-                                            style={{ transform: showMoreBenefits ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.3s" }}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div className="course-content-left" style={{ marginTop: "20px" }}>
-                            <div className="RequirementsOfCourse">
-                                <h3>{t("courses.Requirements", "Requirements")}</h3>
-                                <ul className="RequirementOfCourse-list">
-                                    {RequirementsOfCourse.map((item) => (
-                                        <li key={item.id}>{item.description}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        </div>
-                        <div className="course-content-left" style={{ marginTop: "20px" }}>
-                            <div className="Course_content">
-                                <h3>{t("courses.Course_content", "Course content")}</h3>
-                                <div className="Course_content-list">
-                                    {CourseContent.map((item) => (
-                                        <div key={item.id} className="CourseContent-wrapper">
-                                            <div
-                                                className="CourseContent-item"
-                                                onClick={() => setExpandedContent(expandedContent === item.id ? null : item.id)}
-                                                style={{ cursor: "pointer" }}
-                                            >
-                                                <ChevronDown
-                                                    size={20}
-                                                    className="CourseContent-icon"
-                                                    style={{ transform: expandedContent === item.id ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.3s" }}
-                                                />
-                                                <p>{item.description}</p>
-                                            </div>
-                                            {expandedContent === item.id && (
-                                                <div className="CourseContent-details">
-                                                    <p>{item.details}</p>
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                        <div className="course-content-left" style={{ marginTop: "20px" }}>
-                            <div className="Comments-section">
-                                <h3>{t("courses.Comments", "Comments")}</h3>
-                                <div className="Add-comment">
-                                    <img src="/Photo/Profile.jfif" alt="" />
-                                    <div className="input-group">
-                                        <textarea
-                                            placeholder={t("courses.comment_here", "Comment here")}
-                                            value={comment}
-                                            onChange={(e) => setComment(e.target.value)}
-                                        />
-                                        <div className="comment-actions">
-                                            <div className="rating">
-                                                {[1, 2, 3, 4, 5].map((star) => (
-                                                    <span
-                                                        key={star}
-                                                        onClick={() => setRating(star)}
-                                                        style={{
-                                                            fontSize: "20px",
-                                                            cursor: "pointer",
-                                                            color: rating >= star ? "#FFD700" : "#999",
-                                                        }}>
-                                                        <Star size={20} fill={rating >= star ? "#FFD700" : "transparent"} color={rating >= star ? "#FFD700" : "#ccc"} />
-                                                    </span>
-                                                ))}
-                                            </div>
-                                            <button
-                                                className="submit-comment-btn"
-                                                onClick={handleAddComment}
-                                                disabled={!comment.trim() || rating === 0}
-                                                style={{ opacity: (!comment.trim() || rating === 0) ? 0.6 : 1, cursor: (!comment.trim() || rating === 0) ? 'not-allowed' : 'pointer' }}
-                                            >
-                                                {t("courses.submit", "Submit")}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="Comments-list">
-                                    {commentsList.map((item) => (
-                                        <div key={item.id} className="Comment-item">
-                                            <div className="comment-header">
-                                                <img src={item.img} alt="" className="user-avatar" />
-                                                <div className="user-info">
-                                                    <div className="name-author-badge">
-                                                        <p className="comment-name">{item.name}</p>
-                                                        {item.isAuthor && <span className="author-badge">{t("courses.author", "Author")}</span>}
-                                                    </div>
-                                                    <div className="rating-duration">
-                                                        <div className="stars">
-                                                            {[1, 2, 3, 4, 5].map((star) => (
-                                                                <Star
-                                                                    key={star}
-                                                                    size={16}
-                                                                    fill={item.rating >= star ? "#FFD700" : "transparent"}
-                                                                    color={item.rating >= star ? "#FFD700" : "#999"}
-                                                                />
-                                                            ))}
-                                                        </div>
-                                                        <span className="comment-duration">{item.duration}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="comment-body">
-                                                <p className="comment-description">{item.description}</p>
-                                            </div>
-                                            <div className="comment-footer">
-                                                <div className="actions">
-                                                    <div className="action-item">
-                                                        <span>{item.likes}</span>
-                                                        <ThumbsUp size={20} className="action-icon like-icon" fill="#0089EA" />
-                                                    </div>
-                                                    <div className="action-item">
-                                                        <span>{item.dislikes}</span>
-                                                        <ThumbsDown size={20} className="action-icon" />
-                                                    </div>
-                                                    <div className="action-item reply-btn" onClick={() => setReplyToId(replyToId === item.id ? null : item.id)}>
-                                                        <Reply size={20} className="action-icon" />
-                                                        <span>{t("courses.reply", "Reply")}</span>
-                                                    </div>
-                                                </div>
-                                                <div className="see-replies" onClick={() => setShowRepliesId(showRepliesId === item.id ? null : item.id)}>
-                                                    <ChevronDown size={18} style={{ transform: showRepliesId === item.id ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.3s" }} />
-                                                    <span>{t("courses.see_replies", `See ${item.repliesCount} Replies`, { count: item.repliesCount })}</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Reply Input */}
-                                            {replyToId === item.id && (
-                                                <div className="reply-input-section">
-                                                    <div className="input-group">
-                                                        <input
-                                                            type="text"
-                                                            placeholder={t("courses.add_reply", "Add a reply...")}
-                                                            value={replyText}
-                                                            onChange={(e) => setReplyText(e.target.value)}
-                                                            autoFocus
-                                                        />
-                                                        <button className="send-btn" onClick={() => handleAddReply(item.id)}>{t("courses.reply_send", "Reply")}</button>
-                                                    </div>
-                                                </div>
-                                            )}
-
-                                            {/* Replies List */}
-                                            {showRepliesId === item.id && item.replies && item.replies.length > 0 && (
-                                                <div className="replies-list">
-                                                    {item.replies.map((reply) => (
-                                                        <div key={reply.id} className="reply-item">
-                                                            <div className="comment-header">
-                                                                <img src={reply.img} alt="" className="user-avatar reply-avatar" />
-                                                                <div className="user-info">
-                                                                    <div className="name-author-badge">
-                                                                        <p className="comment-name reply-name">{reply.name}</p>
-                                                                        {reply.isAuthor && <span className="author-badge reply-author-badge">{t("courses.author", "Author")}</span>}
-                                                                    </div>
-                                                                    <span className="comment-duration reply-duration">{reply.duration}</span>
-                                                                </div>
-                                                            </div>
-                                                            <p className="comment-description reply-description">{reply.description}</p>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div className="course-content-right">
-                        <div className="course-card-sticky">
-                            <div className="card-course">
-                                <div className="card-image-container">
-                                    <img src="/Photo/Adobe Illustrator logo design.png" alt="Course logo design by Illustrator" />
-                                    <div className="overlay-play">
-                                        <PlayCircle size={48} color="white" strokeWidth={1.5} />
-                                        <span>{t("courses.preview_course", "Preview this course")}</span>
-                                    </div>
-                                </div>
-                                <div className="card_body">
-                                    <div className="price-section">
-                                        <span className="current-price">$50</span>
-                                    </div>
-
-                                    <div className="card_body_buttons">
-                                        <button className="Add_to_cart" onClick={() => navigate("/Payment_pay")}>{t("courses.add_to_cart", "Add to Cart")}</button>
-                                        <button
-                                            className={`love-btn ${isFavorite ? 'active' : ''}`}
-                                            onClick={() => setIsFavorite(!isFavorite)}
-                                        >
-                                            <Heart size={24} fill={isFavorite ? "#ff4d4f" : "transparent"} color={isFavorite ? "#ff4d4f" : "currentColor"} />
-                                        </button>
-                                    </div>
-                                    <button className="buy_now">{t("courses.buy_now", "Buy Now")}</button>
-
-                                    <p className="guarantee">
-                                        <ShieldCheck size={16} />
-                                        {t("courses.guarantee", "30-Day Money-Back Guarantee")}
-                                    </p>
-
-                                    <div className="include-course">
-                                        <h4>{t("courses.include_course", "This course includes:")}</h4>
-                                        <ul className="include-list">
-                                            <li>
-                                                <PlayCircle size={18} className="icon" />
-                                                <span>{t("courses.houres", "1 hour on-demand video")}</span>
-                                            </li>
-                                            <li>
-                                                <ShieldCheck size={18} className="icon" />
-                                                <span>{t("courses.lifetime", "Complete lifetime access")}</span>
-                                            </li>
-                                            <li>
-                                                <Monitor size={18} className="icon" />
-                                                <span>{t("courses.access", "Access on mobile and TV")}</span>
-                                            </li>
-                                            <li>
-                                                <Award size={18} className="icon" />
-                                                <span>{t("courses.certificate", "Certificate of completion")}</span>
-                                            </li>
-                                        </ul>
-                                    </div>
-
-                                    <div className="share-section">
-                                        <button className="share-btn">{t("courses.share", "Share")}</button>
-                                        <button className="coupon-btn" onClick={() => setShowCouponModal(true)}>{t("courses.apply_coupon", "Apply Coupon")}</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Coupon Modal */}
-                {showCouponModal && (
-                    <div className="modal-overlay" onClick={() => setShowCouponModal(false)}>
-                        <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-                            <div className="modal-header">
-                                <div className="header-title">
-                                    <Tag size={20} color="#0089EA" />
-                                    <h3>{t("courses.apply_coupon", "Apply Coupon")}</h3>
-                                </div>
-                                <button className="close-modal-btn" onClick={() => setShowCouponModal(false)}>
-                                    <X size={20} />
-                                </button>
-                            </div>
-                            <div className="modal-body">
-                                <p>{t("courses.enter_coupon_desc", "Enter your coupon code below to get a discount on this course.")}</p>
-                                <div className="coupon-input-wrapper">
-                                    <input
-                                        type="text"
-                                        placeholder={t("courses.coupon_placeholder", "e.g. LEARNOVA2026")}
-                                        value={couponCode}
-                                        onChange={(e) => setCouponCode(e.target.value)}
-                                        autoFocus
-                                    />
-                                    <div className="modal-actions">
-                                        <button className="cancel-btn" onClick={() => setShowCouponModal(false)}>
-                                            {t("courses.cancel", "Cancel")}
-                                        </button>
-                                        <button
-                                            className="apply-btn"
-                                            onClick={handleApplyCoupon}
-                                            disabled={!couponCode.trim()}
-                                        >
-                                            {t("courses.apply", "Apply")}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
+      <div style={{ maxWidth: "1200px", margin: "40px auto", padding: "0 20px" }}>
+        <LoadingState message="Loading course details..." />
+      </div>
     );
+  }
+
+  if (error || !course) {
+    return (
+      <div style={{ maxWidth: "900px", margin: "40px auto", padding: "0 20px" }}>
+        <ErrorMessage
+          message={error || "Course not found."}
+          onRetry={resolvedId ? loadData : () => navigate("/explore")}
+          retryLabel={resolvedId ? "Retry" : "Explore Courses"}
+        />
+      </div>
+    );
+  }
+
+  const outcomes = course.whatYouWillLearn || course.learningOutcomes || [];
+  const requirements = course.requirements || [];
+  const sections = course.sections || [];
+  const updatedLabel = course.updatedAt
+    ? new Date(course.updatedAt).toLocaleDateString()
+    : "Recently";
+
+  return (
+    <div style={{ maxWidth: "1240px", margin: "28px auto", padding: "0 20px 64px" }}>
+      <Toast notice={notice} onClose={() => setNotice(null)} />
+
+      <Breadcrumbs
+        items={[
+          { label: "Home", to: "/" },
+          { label: "Explore", to: "/explore" },
+          { label: course.title },
+        ]}
+      />
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1.8fr) minmax(300px, 1fr)",
+          gap: "28px",
+          alignItems: "start",
+        }}
+        className="course-detail-grid"
+      >
+        {/* Left Main Content */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+          <section
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-lg)",
+              padding: "24px",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-block",
+                padding: "4px 12px",
+                borderRadius: "9999px",
+                background: "var(--brand-light)",
+                color: "var(--brand)",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                marginBottom: "12px",
+              }}
+            >
+              {course.category || "General"}
+            </span>
+            <h1 style={{ fontSize: "clamp(1.6rem, 3vw, 2.2rem)", marginBottom: "10px" }}>
+              {course.title}
+            </h1>
+            {course.subtitle && (
+              <p style={{ fontSize: "1.02rem", marginBottom: "14px" }}>{course.subtitle}</p>
+            )}
+            <p style={{ marginBottom: "18px" }}>
+              {course.description || "Explore practical, structured lessons designed by industry experts."}
+            </p>
+
+            {/* Meta Badges */}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "16px",
+                fontSize: "0.9rem",
+                color: "var(--text-secondary)",
+                paddingTop: "14px",
+                borderTop: "1px solid var(--border)",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <Star size={16} fill="#ffc107" stroke="#ffc107" />
+                <strong>{Number(course.rating || 5).toFixed(1)}</strong>
+                <span>({course.reviewsCount || reviews.length} reviews)</span>
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <SlidersHorizontal size={15} />
+                {course.level || "Beginner"}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <Clock size={15} />
+                {course.duration || "Self-paced"}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <Calendar size={15} />
+                Updated {updatedLabel}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <Globe size={15} />
+                English / Arabic
+              </span>
+            </div>
+
+            {/* Instructor */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                marginTop: "18px",
+                paddingTop: "16px",
+                borderTop: "1px solid var(--border)",
+              }}
+            >
+              <img
+                src={resolveImageUrl(course.instructor?.avatar, "/Photo/Dimitri Abdelhak.png")}
+                alt={course.instructor?.name || "Instructor"}
+                style={{ width: "44px", height: "44px", borderRadius: "9999px", objectFit: "cover" }}
+              />
+              <div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Created by</div>
+                <Link
+                  to={course.instructorId ? `/instructors/${course.instructorId}` : "/Teacher"}
+                  style={{ fontWeight: 600, color: "var(--brand)" }}
+                >
+                  {course.instructor?.name || "Learnova Expert"}
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          {/* Learning Outcomes */}
+          {outcomes.length > 0 && (
+            <section
+              style={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-lg)",
+                padding: "24px",
+              }}
+            >
+              <h2 style={{ fontSize: "1.25rem", marginBottom: "14px" }}>What you&apos;ll learn</h2>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                {outcomes.map((item, idx) => (
+                  <div key={idx} style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
+                    <CheckCircle2 size={18} color="#16a34a" style={{ flexShrink: 0, marginTop: "2px" }} />
+                    <span style={{ fontSize: "0.92rem", color: "var(--text-secondary)" }}>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Requirements */}
+          {requirements.length > 0 && (
+            <section
+              style={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-lg)",
+                padding: "24px",
+              }}
+            >
+              <h2 style={{ fontSize: "1.25rem", marginBottom: "12px" }}>Requirements</h2>
+              <ul style={{ paddingInlineStart: "20px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                {requirements.map((req, idx) => (
+                  <li key={idx} style={{ fontSize: "0.92rem", color: "var(--text-secondary)" }}>
+                    {req}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Curriculum */}
+          <section
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-lg)",
+              padding: "24px",
+            }}
+          >
+            <h2 style={{ fontSize: "1.25rem", marginBottom: "14px" }}>Course Curriculum</h2>
+            {sections.length === 0 ? (
+              <EmptyState message="Curriculum sections will be published soon." />
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {sections.map((section, sIdx) => {
+                  const isOpen = Boolean(openSections[sIdx]);
+                  return (
+                    <div
+                      key={section._id || sIdx}
+                      style={{
+                        border: "1px solid var(--border)",
+                        borderRadius: "var(--radius-md)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenSections((prev) => ({ ...prev, [sIdx]: !prev[sIdx] }))
+                        }
+                        style={{
+                          width: "100%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "14px 16px",
+                          background: "var(--bg-secondary)",
+                          border: "none",
+                          cursor: "pointer",
+                          color: "var(--text-primary)",
+                          fontWeight: 600,
+                          textAlign: "start",
+                        }}
+                      >
+                        <span>
+                          Section {sIdx + 1}: {section.title}
+                        </span>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                          {section.lessons?.length || 0} lessons
+                          <ChevronDown
+                            size={16}
+                            style={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}
+                          />
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div>
+                          {(section.lessons || []).map((lesson, lIdx) => (
+                            <Link
+                              key={lesson._id || lIdx}
+                              to={`/learn/${course._id}/${lesson._id || lIdx}`}
+                              state={{ course }}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                padding: "12px 16px",
+                                borderTop: "1px solid var(--border)",
+                                fontSize: "0.9rem",
+                              }}
+                            >
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                                {lesson.type === "reading" ? (
+                                  <BookOpen size={15} color="var(--brand)" />
+                                ) : lesson.type === "resource" ? (
+                                  <FileText size={15} color="var(--brand)" />
+                                ) : (
+                                  <PlayCircle size={15} color="var(--brand)" />
+                                )}
+                                <span>{lesson.title}</span>
+                              </span>
+                              <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                                {lesson.duration || "5:00"}
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Reviews & Nested Replies */}
+          <section
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-lg)",
+              padding: "24px",
+            }}
+          >
+            <h2 style={{ fontSize: "1.25rem", marginBottom: "16px" }}>
+              Reviews & Discussion ({reviews.length})
+            </h2>
+
+            <form
+              onSubmit={handleSubmitReview}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                marginBottom: "24px",
+                padding: "16px",
+                borderRadius: "var(--radius-md)",
+                background: "var(--bg-secondary)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "0.9rem", fontWeight: 600 }}>Your Rating:</span>
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    aria-label={`Rate ${num} stars`}
+                    onClick={() => setRating(num)}
+                    style={{ background: "none", border: "none", cursor: "pointer", padding: "2px" }}
+                  >
+                    <Star
+                      size={20}
+                      fill={num <= rating ? "#ffc107" : "none"}
+                      stroke={num <= rating ? "#ffc107" : "var(--text-muted)"}
+                    />
+                  </button>
+                ))}
+              </div>
+              <FormField>
+                <TextArea
+                  placeholder={
+                    isAuthenticated
+                      ? "Share your thoughts about this course..."
+                      : "Sign in to leave a review."
+                  }
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                />
+              </FormField>
+              <div>
+                <Button type="submit" loading={reviewSubmitting}>
+                  Post Review
+                </Button>
+              </div>
+            </form>
+
+            {reviews.length === 0 ? (
+              <EmptyState message="No reviews yet. Be the first to review this course!" />
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                {reviews.map((rev) => {
+                  const author =
+                    `${rev.user?.firstName || ""} ${rev.user?.lastName || ""}`.trim() ||
+                    "Learnova Learner";
+                  return (
+                    <div
+                      key={rev._id}
+                      style={{
+                        border: "1px solid var(--border)",
+                        borderRadius: "var(--radius-md)",
+                        padding: "16px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginBottom: "8px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <img
+                            src={resolveImageUrl(rev.user?.avatar, "/Photo/man_1.jpg")}
+                            alt={author}
+                            style={{ width: "34px", height: "34px", borderRadius: "9999px", objectFit: "cover" }}
+                          />
+                          <div>
+                            <strong style={{ fontSize: "0.92rem" }}>{author}</strong>
+                            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                              {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                          <Star size={14} fill="#ffc107" stroke="#ffc107" />
+                          <strong>{rev.rating}</strong>
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: "0.92rem", marginBottom: "10px" }}>{rev.comment}</p>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setReplyingTo(replyingTo === rev._id ? null : rev._id);
+                          setReplyText("");
+                        }}
+                      >
+                        <Reply size={14} />
+                        <span>Reply</span>
+                      </Button>
+
+                      {/* Nested Replies */}
+                      {rev.replies?.length > 0 && (
+                        <div
+                          style={{
+                            marginTop: "12px",
+                            paddingInlineStart: "18px",
+                            borderInlineStart: "2px solid var(--border)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "10px",
+                          }}
+                        >
+                          {rev.replies.map((rep, rIdx) => {
+                            const repAuthor =
+                              `${rep.user?.firstName || ""} ${rep.user?.lastName || ""}`.trim() ||
+                              (user?.firstName || "Member");
+                            return (
+                              <div key={rep._id || rIdx} style={{ fontSize: "0.88rem" }}>
+                                <strong>{repAuthor}</strong>{" "}
+                                <span style={{ color: "var(--text-muted)", fontSize: "0.78rem" }}>
+                                  {rep.createdAt ? new Date(rep.createdAt).toLocaleDateString() : ""}
+                                </span>
+                                <p style={{ margin: "4px 0 0" }}>{rep.comment}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {replyingTo === rev._id && (
+                        <div style={{ marginTop: "10px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <TextArea
+                            placeholder="Write a reply..."
+                            value={replyText}
+                            onChange={(e) => setReplyText(e.target.value)}
+                            style={{ minHeight: "64px" }}
+                          />
+                          <Button
+                            size="sm"
+                            loading={replySubmitting}
+                            onClick={() => handleReplySubmit(rev._id)}
+                          >
+                            Send Reply
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Sticky Purchase Card */}
+        <aside
+          style={{
+            position: "sticky",
+            top: "88px",
+            background: "var(--bg-card)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-lg)",
+            overflow: "hidden",
+            boxShadow: "var(--shadow-sm)",
+          }}
+        >
+          <img
+            src={resolveImageUrl(course.image || course.thumbnail)}
+            alt={course.title}
+            style={{ width: "100%", height: "200px", objectFit: "cover", display: "block" }}
+          />
+          <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div style={{ fontSize: "1.8rem", fontWeight: 800, color: "var(--text-primary)" }}>
+              {Number(course.price) === 0 ? "Free" : `$${course.price}`}
+            </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              loading={cartBusy}
+              onClick={() => handleAddToCart(true)}
+            >
+              Buy Now
+            </Button>
+
+            <Button
+              variant="secondary"
+              loading={cartBusy}
+              onClick={() => handleAddToCart(false)}
+            >
+              <ShoppingCart size={17} />
+              <span>Add to Cart</span>
+            </Button>
+
+            <Button
+              variant="ghost"
+              loading={saveBusy}
+              onClick={handleToggleWishlist}
+            >
+              <Heart
+                size={17}
+                fill={isSaved ? "#dc2626" : "none"}
+                stroke={isSaved ? "#dc2626" : "currentColor"}
+              />
+              <span>{isSaved ? "Saved to Wishlist" : "Add to Wishlist"}</span>
+            </Button>
+
+            <div
+              style={{
+                borderTop: "1px solid var(--border)",
+                paddingTop: "12px",
+                fontSize: "0.86rem",
+                color: "var(--text-secondary)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <span>• Lifetime access on web and mobile</span>
+              <span>• {sections.length} sections with structured lessons</span>
+              <span>• Certificate of completion</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
 }
 
 export default Course;

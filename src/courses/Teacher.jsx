@@ -1,491 +1,442 @@
-// مكتبات خارجية
-import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { useTranslation } from "react-i18next";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import {
-    MessageCircle,
-    Phone,
-    Mail,
-    MapPin,
-    Languages,
-    ExternalLink,
-    ListFilter,
-    SlidersHorizontal,
-    ChevronDown,
-    Check
-} from 'lucide-react';
+  Mail,
+  Phone,
+  MapPin,
+  Globe,
+  Award,
+  GraduationCap,
+  Users,
+  BookOpen,
+  Star,
+  RotateCcw,
+} from "lucide-react";
+import { getInstructors, getInstructorById } from "../services/api";
+import {
+  Breadcrumbs,
+  InstructorCard,
+  CourseCard,
+  FilterDropdown,
+  LoadingState,
+  ErrorMessage,
+  EmptyState,
+  Button,
+  resolveImageUrl,
+} from "../components";
+import "./Teacher.css";
 
-// أنماط CSS الخاصة بالصفحة
-import './Teacher.css';
+const SORT_OPTIONS = [
+  { label: "All", value: "all" },
+  { label: "Most Popular", value: "popular" },
+  { label: "Highest Rated", value: "rating" },
+  { label: "Price Low", value: "price_asc" },
+  { label: "Price High", value: "price_desc" },
+  { label: "Shortest", value: "shortest" },
+  { label: "Longest", value: "longest" },
+];
 
-// ─── المكوّن الرئيسي: صفحة المعلم ───────────────────────────────────────────
+const LEVEL_OPTIONS = ["All", "Beginner", "Intermediate", "Advanced"];
+
+const PRICE_OPTIONS = [
+  { label: "All Prices", value: "all" },
+  { label: "Free", value: "free" },
+  { label: "Under $50", value: "under50" },
+  { label: "$50 – $75", value: "50to75" },
+  { label: "Over $75", value: "over75" },
+];
+
+const RATING_OPTIONS = [
+  { label: "All Ratings", value: "all" },
+  { label: "4.5+", value: "4.5" },
+  { label: "4.0+", value: "4" },
+  { label: "3.0+", value: "3" },
+];
+
+const DURATION_OPTIONS = [
+  { label: "All Durations", value: "all" },
+  { label: "Short (< 6h)", value: "short" },
+  { label: "Medium (6–12h)", value: "medium" },
+  { label: "Long (12h+)", value: "long" },
+];
+
+function parseDurationHours(durationStr = "") {
+  const matchH = String(durationStr).match(/(\d+(?:\.\d+)?)\s*h/i);
+  const matchM = String(durationStr).match(/(\d+)\s*m/i);
+  const hours = matchH ? parseFloat(matchH[1]) : 0;
+  const mins = matchM ? parseInt(matchM[1], 10) / 60 : 0;
+  return hours + mins;
+}
+
 function Teacher() {
-    const { t } = useTranslation();
-    const location = useLocation();
+  const { instructorId } = useParams();
+  const navigate = useNavigate();
 
-    // استخراج أجزاء المسار لبناء مسار التنقل (Breadcrumbs)
-    const pathname = location.pathname.split("/").filter(x => x);
+  // Directory mode (when no :instructorId param is present)
+  const [directory, setDirectory] = useState([]);
 
-    // ─── حالات القائمة المنسدلة للترتيب والفلترة ─────────────────────────────
-    const [showSortDropdown, setShowSortDropdown] = useState(false);
-    const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-    const [selectedSort, setSelectedSort] = useState("All");
-    const [expandedFilter, setExpandedFilter] = useState(null);
-    const [selectedFilters, setSelectedFilters] = useState({
-        Level: [],
-        Price: [],
-        Rating: [],
-        Duration: [],
-        Topic: []
+  // Profile mode
+  const [instructor, setInstructor] = useState(null);
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Filters & sorting
+  const [sort, setSort] = useState("all");
+  const [level, setLevel] = useState("All");
+  const [price, setPrice] = useState("all");
+  const [minRating, setMinRating] = useState("all");
+  const [duration, setDuration] = useState("all");
+  const [topic, setTopic] = useState("All");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (instructorId) {
+        const res = await getInstructorById(instructorId);
+        setInstructor(res?.data?.instructor || null);
+        setCourses(Array.isArray(res?.data?.courses) ? res.data.courses : []);
+      } else {
+        const res = await getInstructors();
+        setDirectory(Array.isArray(res?.data) ? res.data : []);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load instructor data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [instructorId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const topicOptions = useMemo(() => {
+    const set = new Set();
+    courses.forEach((c) => {
+      if (c.category) set.add(c.category);
+    });
+    return ["All", ...Array.from(set)];
+  }, [courses]);
+
+  const filteredCourses = useMemo(() => {
+    const list = courses.filter((c) => {
+      if (level !== "All" && (c.level || "").toLowerCase() !== level.toLowerCase()) {
+        return false;
+      }
+      if (topic !== "All" && (c.category || "").toLowerCase() !== topic.toLowerCase()) {
+        return false;
+      }
+      const p = Number(c.price) || 0;
+      if (price === "free" && p !== 0) return false;
+      if (price === "under50" && (p === 0 || p >= 50)) return false;
+      if (price === "50to75" && (p < 50 || p > 75)) return false;
+      if (price === "over75" && p <= 75) return false;
+
+      if (minRating !== "all" && Number(c.rating || 0) < Number(minRating)) {
+        return false;
+      }
+
+      if (duration !== "all") {
+        const hrs = parseDurationHours(c.duration);
+        if (duration === "short" && hrs >= 6) return false;
+        if (duration === "medium" && (hrs < 6 || hrs > 12)) return false;
+        if (duration === "long" && hrs <= 12) return false;
+      }
+      return true;
     });
 
-    // تبديل تحديد خيار فلتر معين (إضافة أو إزالة)
-    const handleFilterChange = (category, option) => {
-        setSelectedFilters(prev => {
-            const currentOptions = prev[category];
-            const newOptions = currentOptions.includes(option)
-                ? currentOptions.filter(item => item !== option)
-                : [...currentOptions, option];
-            return { ...prev, [category]: newOptions };
-        });
-    };
+    const sorted = [...list];
+    if (sort === "popular") sorted.sort((a, b) => (b.studentsCount || 0) - (a.studentsCount || 0));
+    else if (sort === "rating") sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    else if (sort === "price_asc") sorted.sort((a, b) => (a.price || 0) - (b.price || 0));
+    else if (sort === "price_desc") sorted.sort((a, b) => (b.price || 0) - (a.price || 0));
+    else if (sort === "shortest") sorted.sort((a, b) => parseDurationHours(a.duration) - parseDurationHours(b.duration));
+    else if (sort === "longest") sorted.sort((a, b) => parseDurationHours(b.duration) - parseDurationHours(a.duration));
+    return sorted;
+  }, [courses, level, topic, price, minRating, duration, sort]);
 
-    // إعادة تعيين جميع الفلاتر إلى الحالة الافتراضية
-    const clearFilters = () => {
-        setSelectedFilters({
-            Level: [],
-            Price: [],
-            Rating: [],
-            Duration: [],
-            Topic: []
-        });
-    };
+  const hasFilters =
+    level !== "All" ||
+    topic !== "All" ||
+    price !== "all" ||
+    minRating !== "all" ||
+    duration !== "all" ||
+    sort !== "all";
 
-    // ─── بيانات الخلفية التعليمية للمعلم ─────────────────────────────────────
-    const EducationalBackground = [
-        {
-            id: 1,
-            photo: "/Photo/Savannah_College_of_Art_and_Design_seal.png",
-            title: t("teacher.educational_background_item_1", "Savannah College of Art and Design"),
-            degree: t("teacher.educational_background_item_1_certificate", "Bachelor of Fine Arts (BFA) in Graphic Design"),
-            date: t("teacher.educational_background_item_1_date", "Sep 2010 – May 2014"),
-        },
-        {
-            id: 2,
-            photo: "/Photo/Yale_School_of_Art.png",
-            title: t("teacher.educational_background_item_2", "Yale School of Art"),
-            degree: t("teacher.educational_background_item_2_certificate", "Master of Fine Arts (MFA) in Graphic Design"),
-            date: t("teacher.educational_background_item_2_date", "Sep 2015 – May 2017"),
-        },
-    ];
+  const resetFilters = () => {
+    setLevel("All");
+    setTopic("All");
+    setPrice("all");
+    setMinRating("all");
+    setDuration("all");
+    setSort("all");
+  };
 
-    // ─── قائمة الدورات التي يقدمها المعلم ───────────────────────────────────
-    const CoursesList = [
-        {
-            id: 1,
-            title: "Adobe illustrator - logos design",
-            duration: "1 month",
-            durationHours: 20,
-            status: "Live",
-            price: "$50",
-            priceValue: 50,
-            priceType: "Paid",
-            statusColor: "#4CAF50",
-            level: "Intermediate",
-            rating: 4.8,
-            topic: "Graphic Design",
-            popularity: 95
-        },
-        {
-            id: 2,
-            title: "Photoshop — Social media designs",
-            duration: "1 month",
-            durationHours: 15,
-            status: "Soon",
-            price: "$50",
-            priceValue: 50,
-            priceType: "Paid",
-            statusColor: "#FFC107",
-            level: "Beginner",
-            rating: 4.5,
-            topic: "Graphic Design",
-            popularity: 88
-        },
-        {
-            id: 3,
-            title: "Adobe — Book Cover designs",
-            duration: "1 month",
-            durationHours: 10,
-            status: "Unavailable",
-            price: "Free",
-            priceValue: 0,
-            priceType: "Free",
-            statusColor: "#BDBDBD",
-            level: "Expert",
-            rating: 4.2,
-            topic: "Graphic Design",
-            popularity: 70
-        },
-        {
-            id: 4,
-            title: "Adobe Premiere - Advertisements",
-            duration: "1 month",
-            durationHours: 25,
-            status: "Ended",
-            price: "$50",
-            priceValue: 50,
-            priceType: "Paid",
-            statusColor: "#F44336",
-            level: "Intermediate",
-            rating: 3.8,
-            topic: "Video Editing",
-            popularity: 60
-        },
-        {
-            id: 5,
-            title: "Web Design Fundamentals",
-            duration: "2 weeks",
-            durationHours: 5,
-            status: "Live",
-            price: "Free",
-            priceValue: 0,
-            priceType: "Free",
-            statusColor: "#4CAF50",
-            level: "Beginner",
-            rating: 4.6,
-            topic: "Web Design",
-            popularity: 92
-        }
-    ];
-
-    // خيارات الترتيب المتاحة
-    const sortOptions = ["All", "Most Popular", "Highest Rated", "Price Low", "Price High", "Shortest", "Longest"];
-
-    // فئات الفلترة وخياراتها
-    const filterOptions = [
-        { name: "Level", options: ["Beginner", "Intermediate", "Expert"] },
-        { name: "Price", options: ["Free", "Paid"] },
-        { name: "Rating", options: ["4.5 & up", "4.0 & up", "3.5 & up"] },
-        { name: "Duration", options: ["0-2 Hours", "3-6 Hours", "6-12 Hours", "17+ Hours"] },
-        { name: "Topic", options: ["Graphic Design", "Web Design", "UI/UX", "Marketing", "Video Editing"] }
-    ];
-
-    // ─── تصفية الدورات وترتيبها بناءً على الفلاتر والترتيب المحددَين ──────────
-    const filteredAndSortedCourses = CoursesList.filter(course => {
-        // فلتر المستوى
-        if (selectedFilters.Level.length > 0 && !selectedFilters.Level.includes(course.level)) {
-            return false;
-        }
-        // فلتر السعر
-        if (selectedFilters.Price.length > 0 && !selectedFilters.Price.includes(course.priceType)) {
-            return false;
-        }
-        // فلتر التقييم: يُحدَّد الحد الأدنى من أصغر قيمة مختارة
-        if (selectedFilters.Rating.length > 0) {
-            const minRating = Math.min(...selectedFilters.Rating.map(r => parseFloat(r.split(" ")[0])));
-            if (course.rating < minRating) return false;
-        }
-        // فلتر الموضوع
-        if (selectedFilters.Topic.length > 0 && !selectedFilters.Topic.includes(course.topic)) {
-            return false;
-        }
-        // فلتر المدة: يتحقق إذا كانت ساعات الدورة تقع ضمن أي نطاق مختار
-        if (selectedFilters.Duration.length > 0) {
-            const matchesDuration = selectedFilters.Duration.some(range => {
-                if (range === "0-2 Hours") return course.durationHours <= 2;
-                if (range === "3-6 Hours") return course.durationHours > 2 && course.durationHours <= 6;
-                if (range === "6-12 Hours") return course.durationHours > 6 && course.durationHours <= 12;
-                if (range === "17+ Hours") return course.durationHours >= 17;
-                return true;
-            });
-            if (!matchesDuration) return false;
-        }
-        return true;
-    }).sort((a, b) => {
-        if (selectedSort === "Price Low") return a.priceValue - b.priceValue;
-        if (selectedSort === "Price High") return b.priceValue - a.priceValue;
-        if (selectedSort === "Highest Rated") return b.rating - a.rating;
-        if (selectedSort === "Most Popular") return b.popularity - a.popularity;
-        if (selectedSort === "Shortest") return a.durationHours - b.durationHours;
-        if (selectedSort === "Longest") return b.durationHours - a.durationHours;
-        return 0;
-    });
-
+  if (loading) {
     return (
-        <div className="teacher-page">
-            <div className="container">
-
-                {/* مسار التنقل (Breadcrumbs) */}
-                <nav className="breadcrumbs-nav">
-                    <Link to="/Home" className="Breadcrumbs">
-                        {t("setting.home", "Home")}
-                    </Link>
-                    {pathname.map((value, index) => {
-                        const to = "/" + pathname.slice(0, index + 1).join("/");
-                        const isLast = index === pathname.length - 1;
-                        const translationKey = value.toLowerCase().replace("%20", "_").replace(" ", "_");
-
-                        return (
-                            <span key={to} style={{ display: 'flex', alignItems: 'center' }}>
-                                <span className="breadcrumb-separator">
-                                    {t("setting.breadcrumb_separator", ">")}
-                                </span>
-                                {isLast ? (
-                                    <span className="current-page">
-                                        {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                    </span>
-                                ) : (
-                                    <Link to={to} className="Breadcrumbs">
-                                        {t(`setting.${translationKey}`, decodeURIComponent(value))}
-                                    </Link>
-                                )}
-                            </span>
-                        );
-                    })}
-                </nav>
-
-                <div className="teacher-main-layout">
-
-                    {/* العمود الأيسر: معلومات المعلم الجانبية */}
-                    <div className="teacher-sidebar">
-
-                        {/* بطاقة صورة المعلم واسمه */}
-                        <div className="teacher-card">
-                            <img className="teacher-image" src="/Photo/Dimitri Abdelhak.png" alt="Teacher" />
-                            <div className="teacher-details">
-                                <div className="name-and-icons">
-                                    <h2 className="teacher-name">
-                                        {t("setting.teacher_name", "Dimitri Abdelhak")}
-                                    </h2>
-                                    <div className="teacher-icons">
-                                        <div className="icon-wrapper">
-                                            <MessageCircle size={24} color="currentColor" />
-                                        </div>
-                                        <div className="icon-wrapper">
-                                            <Phone size={24} color="currentColor" />
-                                        </div>
-                                    </div>
-                                </div>
-                                <p className="teacher-work">
-                                    {t("setting.teacher_work", "Teacher on Learnova")}
-                                </p>
-                            </div>
-                        </div>
-
-                        {/* بطاقة نبذة عن المعلم */}
-                        <div className="about-me-card">
-                            <h3 className="about-me-title">{t("teacher.about_me", "About me")}</h3>
-                            <p className="about-me-text">
-                                {t("teacher.about_me_desc", "Hello! I'm Dimitri Abdelhak, a passionate graphic designer and educator with over 10 years of experience. I specialize in Photoshop, Illustrator, and InDesign, helping students turn their creative ideas into professional projects.")}
-                            </p>
-                        </div>
-
-                        {/* بطاقة معلومات التواصل */}
-                        <div className="contact-info-card">
-                            <h3 className="contact-info-title">{t("teacher.contact_info", "Contact Info")}</h3>
-
-                            <div className="contact-section">
-                                <span className="contact-label">{t("teacher.location_label", "Location")}</span>
-                                <div className="contact-detail">
-                                    <MapPin size={20} color="#0089EA" />
-                                    <p className="contact-text">{t("teacher.location_value", "Paris, France")}</p>
-                                </div>
-                            </div>
-
-                            <div className="contact-section">
-                                <span className="contact-label">{t("teacher.email_label", "Email")}</span>
-                                <div className="contact-detail">
-                                    <Mail size={20} color="#0089EA" />
-                                    <p className="contact-text">{t("teacher.email_value", "Dimitriabdelhak@gmail.com")}</p>
-                                </div>
-                            </div>
-
-                            <div className="contact-section">
-                                <span className="contact-label">{t("teacher.languages_label", "Languages")}</span>
-                                <div className="contact-detail">
-                                    <Languages size={20} color="#0089EA" />
-                                    <p className="contact-text">{t("teacher.languages_value", "English, French")}</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* العمود الأيمن: المحتوى الرئيسي */}
-                    <div className="teacher-main-content">
-
-                        {/* بطاقة الخلفية التعليمية */}
-                        <div className="educational-background-card">
-                            <h3 className="educational-background-title">
-                                {t("teacher.educational_background", "Educational Background")}
-                            </h3>
-                            <div className="edu-list">
-                                {EducationalBackground.map((item) => (
-                                    <div key={item.id} className="edu-item">
-                                        <div className="edu-left">
-                                            <img className="edu-photo" src={item.photo} alt={item.title} />
-                                            <div className="edu-info">
-                                                <h4 className="edu-title">{item.title}</h4>
-                                                <p className="edu-degree">{item.degree}</p>
-                                                <p className="edu-date">{item.date}</p>
-                                            </div>
-                                        </div>
-                                        <div className="edu-right">
-                                            <Link to="#" className="show-certificate-link">
-                                                {t("teacher.show_certificate", "Show certificate")}
-                                                <ExternalLink size={16} />
-                                            </Link>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* بطاقة دورات المعلم مع الترتيب والفلترة */}
-                        <div className="teacher-courses-card">
-                            <div className="courses-header">
-                                <h3 className="courses-title">{t("teacher.courses", "Courses")}</h3>
-                                <div className="courses-actions">
-
-                                    {/* قائمة الترتيب المنسدلة */}
-                                    <div className="dropdown-wrapper">
-                                        <button
-                                            className="action-btn sort-btn"
-                                            onClick={() => {
-                                                setShowSortDropdown(!showSortDropdown);
-                                                setShowFilterDropdown(false);
-                                            }}
-                                        >
-                                            <ListFilter size={18} />
-                                            {t("teacher.sort_by", `Sort by : ${selectedSort}`)}
-                                        </button>
-                                        {showSortDropdown && (
-                                            <div className="dropdown-menu sort-menu">
-                                                <div className="dropdown-header">
-                                                    <ListFilter size={18} />
-                                                    <span>{t("teacher.sort_by_short", "Sort by : All")}</span>
-                                                </div>
-                                                {sortOptions.map(option => (
-                                                    <div
-                                                        key={option}
-                                                        className="dropdown-item"
-                                                        onClick={() => {
-                                                            setSelectedSort(option);
-                                                            setShowSortDropdown(false);
-                                                        }}
-                                                    >
-                                                        {option}
-                                                        {selectedSort === option && <Check size={16} className="check-icon" />}
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* قائمة الفلترة المنسدلة */}
-                                    <div className="dropdown-wrapper">
-                                        <button
-                                            className="action-btn filter-btn"
-                                            onClick={() => {
-                                                setShowFilterDropdown(!showFilterDropdown);
-                                                setShowSortDropdown(false);
-                                            }}
-                                        >
-                                            <SlidersHorizontal size={18} />
-                                            {t("teacher.filter", "Filter")}
-                                        </button>
-                                        {showFilterDropdown && (
-                                            <div className="dropdown-menu filter-menu">
-                                                <div className="dropdown-header">
-                                                    <div className="header-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                                            <SlidersHorizontal size={18} />
-                                                            <span>{t("teacher.filter_short", "Filter")}</span>
-                                                        </div>
-                                                        <button
-                                                            className="clear-filters-btn"
-                                                            onClick={clearFilters}
-                                                        >
-                                                            {t("teacher.clear_all", "Clear All")}
-                                                        </button>
-                                                    </div>
-                                                </div>
-
-                                                {/* أقسام الفلترة القابلة للتوسيع */}
-                                                {filterOptions.map(section => (
-                                                    <div key={section.name} className="filter-section-wrapper">
-                                                        <div
-                                                            className="dropdown-item filter-item"
-                                                            onClick={() => setExpandedFilter(expandedFilter === section.name ? null : section.name)}
-                                                        >
-                                                            {section.name}
-                                                            <ChevronDown
-                                                                size={18}
-                                                                style={{
-                                                                    transform: expandedFilter === section.name ? "rotate(180deg)" : "rotate(0deg)",
-                                                                    transition: "transform 0.3s"
-                                                                }}
-                                                            />
-                                                        </div>
-                                                        {expandedFilter === section.name && (
-                                                            <div className="sub-filter-menu">
-                                                                {section.options.map(option => (
-                                                                    <div key={option} className="sub-filter-item">
-                                                                        <label>
-                                                                            <input
-                                                                                type="checkbox"
-                                                                                checked={selectedFilters[section.name].includes(option)}
-                                                                                onChange={() => handleFilterChange(section.name, option)}
-                                                                            />
-                                                                            <span>{option}</span>
-                                                                        </label>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* جدول عرض الدورات أو رسالة عدم وجود نتائج */}
-                            <div className="courses-table">
-                                {filteredAndSortedCourses.length > 0 ? (
-                                    filteredAndSortedCourses.map((course) => (
-                                        <div key={course.id} className="course-row">
-                                            <div className="course-col title-col">
-                                                <p>{course.title}</p>
-                                            </div>
-                                            <div className="course-col duration-col">
-                                                <p>{course.duration}</p>
-                                            </div>
-                                            <div className="course-col status-col">
-                                                <p className="status-text" style={{ color: course.statusColor }}>
-                                                    {course.status}
-                                                </p>
-                                            </div>
-                                            <div className="course-col price-col">
-                                                <p>{course.price}</p>
-                                            </div>
-                                        </div>
-                                    ))
-                                ) : (
-                                    <div className="no-results">
-                                        <p>{t("teacher.no_courses_found", "No courses match your selected filters.")}</p>
-                                        <button className="clear-all-btn" onClick={clearFilters}>
-                                            {t("teacher.clear_all_filters", "Clear all filters")}
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+      <div style={{ maxWidth: "1200px", margin: "40px auto", padding: "0 20px" }}>
+        <LoadingState message="Loading instructor profile..." />
+      </div>
     );
+  }
+
+  if (error) {
+    return (
+      <div style={{ maxWidth: "900px", margin: "40px auto", padding: "0 20px" }}>
+        <ErrorMessage message={error} onRetry={loadData} />
+      </div>
+    );
+  }
+
+  // Instructor directory view (/Teacher)
+  if (!instructorId) {
+    return (
+      <div style={{ maxWidth: "1200px", margin: "28px auto", padding: "0 20px 56px" }}>
+        <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Instructors" }]} />
+        <h1 style={{ fontSize: "clamp(1.7rem, 3vw, 2.2rem)", marginBottom: "8px" }}>
+          Meet Our Instructors
+        </h1>
+        <p style={{ marginBottom: "24px" }}>
+          Learn directly from experienced educators, engineers, and designers.
+        </p>
+
+        {directory.length === 0 ? (
+          <EmptyState message="No instructors are listed yet." />
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+              gap: "20px",
+            }}
+          >
+            {directory.map((inst) => (
+              <InstructorCard
+                key={inst._id}
+                instructor={inst}
+                onClick={() => navigate(`/instructors/${inst._id}`)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!instructor) {
+    return (
+      <div style={{ maxWidth: "900px", margin: "40px auto", padding: "0 20px" }}>
+        <EmptyState
+          title="Instructor Not Found"
+          message="We couldn't find this instructor profile."
+          actionLabel="Browse All Instructors"
+          onAction={() => navigate("/Teacher")}
+        />
+      </div>
+    );
+  }
+
+  const fullName =
+    instructor.name ||
+    `${instructor.firstName || ""} ${instructor.lastName || ""}`.trim() ||
+    "Learnova Instructor";
+
+  return (
+    <div style={{ maxWidth: "1240px", margin: "28px auto", padding: "0 20px 64px" }}>
+      <Breadcrumbs
+        items={[
+          { label: "Home", to: "/" },
+          { label: "Instructors", to: "/Teacher" },
+          { label: fullName },
+        ]}
+      />
+
+      {/* Profile Header Card */}
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "auto minmax(0, 1fr)",
+          gap: "24px",
+          alignItems: "center",
+          padding: "28px",
+          marginBottom: "28px",
+          background: "var(--bg-card)",
+          border: "1px solid var(--border)",
+          borderRadius: "var(--radius-lg)",
+          boxShadow: "var(--shadow-xs)",
+        }}
+      >
+        <img
+          src={resolveImageUrl(instructor.avatar, "/Photo/Dimitri Abdelhak.png")}
+          alt={fullName}
+          style={{
+            width: "120px",
+            height: "120px",
+            borderRadius: "9999px",
+            objectFit: "cover",
+            border: "3px solid var(--brand-light)",
+          }}
+        />
+        <div>
+          <h1 style={{ fontSize: "clamp(1.5rem, 3vw, 2.1rem)", marginBottom: "4px" }}>
+            {fullName}
+          </h1>
+          <p style={{ color: "var(--brand)", fontWeight: 600, marginBottom: "10px" }}>
+            {instructor.title || "Learnova Course Instructor"}
+          </p>
+          <p style={{ marginBottom: "14px" }}>
+            {instructor.bio || "Experienced educator helping learners build practical, job-ready skills."}
+          </p>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "18px",
+              fontSize: "0.9rem",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <Star size={16} fill="#ffc107" stroke="#ffc107" />
+              <strong>{Number(instructor.rating || 5).toFixed(1)}</strong> Rating
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <Users size={16} />
+              <strong>{instructor.studentsCount || 0}</strong> Students
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <BookOpen size={16} />
+              <strong>{instructor.coursesCount || courses.length}</strong> Courses
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Details Grid: Education, Certificates, Contact, Languages */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gap: "18px",
+          marginBottom: "32px",
+        }}
+      >
+        <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: "20px" }}>
+          <h2 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.05rem", marginBottom: "10px" }}>
+            <GraduationCap size={18} color="var(--brand)" />
+            <span>Educational Background</span>
+          </h2>
+          <p style={{ fontSize: "0.9rem", margin: 0 }}>
+            {instructor.title || "Senior Industry Specialist"} — verified Learnova educator teaching hands-on, project-based curricula.
+          </p>
+        </div>
+
+        <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: "20px" }}>
+          <h2 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.05rem", marginBottom: "10px" }}>
+            <Award size={18} color="var(--brand)" />
+            <span>Certificates</span>
+          </h2>
+          <p style={{ fontSize: "0.9rem", margin: 0 }}>
+            Learnova Verified Instructor • Curriculum Quality Certification
+          </p>
+        </div>
+
+        <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: "20px" }}>
+          <h2 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.05rem", marginBottom: "10px" }}>
+            <Mail size={18} color="var(--brand)" />
+            <span>Contact & Details</span>
+          </h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+            {instructor.email && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Mail size={14} /> {instructor.email}
+              </span>
+            )}
+            {instructor.phoneNumber && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Phone size={14} /> {instructor.phoneNumber}
+              </span>
+            )}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <MapPin size={14} /> Remote / Global
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <Globe size={14} /> English, Arabic
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Instructor Courses + Filters & Sort */}
+      <section>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "10px",
+            marginBottom: "16px",
+          }}
+        >
+          <h2 style={{ fontSize: "1.35rem", margin: 0 }}>
+            Courses by {fullName} ({filteredCourses.length})
+          </h2>
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={resetFilters}>
+              <RotateCcw size={14} />
+              <span>Reset</span>
+            </Button>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+            gap: "10px",
+            marginBottom: "22px",
+          }}
+        >
+          <FilterDropdown label="Sort" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+          <FilterDropdown label="Level" value={level} options={LEVEL_OPTIONS} onChange={setLevel} />
+          <FilterDropdown label="Price" value={price} options={PRICE_OPTIONS} onChange={setPrice} />
+          <FilterDropdown label="Rating" value={minRating} options={RATING_OPTIONS} onChange={setMinRating} />
+          <FilterDropdown label="Duration" value={duration} options={DURATION_OPTIONS} onChange={setDuration} />
+          <FilterDropdown label="Topic" value={topic} options={topicOptions} onChange={setTopic} />
+        </div>
+
+        {filteredCourses.length === 0 ? (
+          <EmptyState
+            title="No courses match these filters"
+            message="Try adjusting or resetting your filters to see all courses by this instructor."
+            actionLabel={hasFilters ? "Reset Filters" : undefined}
+            onAction={hasFilters ? resetFilters : undefined}
+          />
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(275px, 1fr))",
+              gap: "20px",
+            }}
+          >
+            {filteredCourses.map((course) => (
+              <CourseCard
+                key={course._id}
+                course={course}
+                className="home-course-item"
+                onClick={() => navigate(`/courses/${course._id}`, { state: { course } })}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
 }
 
 export default Teacher;
