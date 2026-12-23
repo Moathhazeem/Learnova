@@ -24,6 +24,16 @@ app.use(express.urlencoded({ extended: true }));
 // Static file serving
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
+// Root route
+app.get('/', (req, res) => {
+    res.json({
+        success: true,
+        status: 'Learnova API is running',
+        health: '/api/health',
+        timestamp: new Date().toISOString(),
+    });
+});
+
 // Health check
 app.get('/api/health', (req, res) => {
     res.json({ status: 'Server is running', timestamp: new Date().toISOString() });
