@@ -10,6 +10,8 @@ const publicRoutes = require('./routes/public');
 const assignmentRoutes = require('./routes/assignments');
 const instructorRoutes = require('./routes/instructor');
 const messageRoutes = require('./routes/messages');
+const orderRoutes = require('./routes/orders');
+const notificationRoutes = require('./routes/notifications');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -34,6 +36,8 @@ app.use('/api/public', publicRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/instructor', instructorRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // 404 & centralized error handler
 app.use(notFoundHandler);

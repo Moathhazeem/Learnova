@@ -1,171 +1,73 @@
-# 🎓 Learnova - Al-Powered Online Learning Platform
+# Learnova — E-Learning Platform (MERN MVP)
 
-**Learnova** is a responsive e-learning platform built with **React, JavaScript, HTML5, and CSS3**, designed to provide learners with an organized and accessible experience for discovering and exploring educational courses.
+Full-stack e-learning platform built with **React 19 + Vite**, **React Router**, **Axios**, **Node.js / Express 5**, **MongoDB / Mongoose 9**, **JWT**, and **bcryptjs**.
 
-The project focuses on building a modern frontend application while applying **component-based architecture, responsive design, internationalization, RTL support, authentication flows, and reusable UI patterns**.
+## Features
 
-## 🎯 Project Overview
+- **Unified Home (`/`)**: Authenticated learning dashboard (Continue Learning, progress, categories, AI recommendations) & unauthenticated landing page (hero + popular courses).
+- **Public Pages**: `/explore`, `/courses/:courseId`, `/instructors/:instructorId`, `/Teacher`, `/about`, `/contact` (saves to MongoDB), `/faq` (8 categories, merged with MongoDB FAQs).
+- **Authentication & Recovery**: `/login`, `/register`, `/forgot-password`, Check Email, 6-digit OTP verification, Create New Password (SHA-256 hashed OTPs, 10-min expiry, single-use, brute-force lockout, rate limiting), optional Google/Facebook OAuth.
+- **Student Experience**: `/my-learning` (enrollment stats, streak, calendar, tabs), `/saved-courses` (MongoDB wishlist + filters), `/learn/:courseId/:lessonId` (video player with speed/fullscreen/autoplay, unavailable-video state, reading, resources, assignment uploads, private notes CRUD, Q&A).
+- **Instructor Portal (`role: instructor`)**:
+  - `/teacher/dashboard` — MongoDB-derived analytics, year/course filters, 5 charts & top courses table.
+  - `/teacher/courses` — create/edit/delete/publish/unpublish courses + full Curriculum Builder.
+  - `/teacher/students` — student activity, lecture completion, active/inactive filters, direct messaging.
+  - `/teacher/assignments` — assignment CRUD, submission review, authorized file download, grading & feedback.
+  - `/teacher/messages` — shared REST messaging with 10s polling, read/unread & role filters.
+- **Cart & Demo Checkout (`/checkout`)**: MongoDB `Cart`, coupon validation (`LEARN10`, `LEARNOVA20`, `WELCOME5`), subtotal/discount/tax/total, payment adapter (demo mode, no card storage), `Order` creation, duplicate-safe enrollment, purchase history.
+- **Communication Center (`/communication`)**: Notifications tab (preferences-aware, search, filter, mark read/all read, delete) + shared Messages tab.
+- **Account Settings (`/settings/*`)**: Unified tabbed layout for **Profile**, **Security** (change password + demo 6-digit phone verification), **Preferences** (EN/AR RTL/LTR, Light/Dark/System theme, autoplay, timezone), **Privacy** (visibility, JSON data export, confirmed account deletion), **Notification**, and **Payment** (order history).
 
-Learnova was designed as a practical **EdTech frontend project**, combining UI/UX design with modern React development.
+## Installation & Configuration
 
-The interface was designed in **Figma** and then implemented as a functional React application.
-
-The project includes support for both **Arabic and English**, including **RTL layout support** for Arabic users.
-
-## ✨ Key Features
-
-### 📚 Course Experience
-
-* Browse available educational courses
-* View course information and details
-* Organized course content and categories
-* Course detail pages with structured learning information
-
-### 🔐 Authentication Flow
-
-* User authentication interface
-* Login and registration screens
-* Authentication-related UI states
-* Structured user account flow
-
-### 🌐 Internationalization
-
-* Arabic and English language support
-* RTL support for Arabic interfaces
-* Language switching using **i18next**
-
-### 🎨 UI & User Experience
-
-* Responsive layouts for different screen sizes
-* Reusable React components
-* Consistent UI patterns
-* Light and dark theme support
-* UI designed in Figma before implementation
-
-### 📊 Learning Dashboard
-
-* Dashboard for managing the learning experience
-* Enrolled course interface
-* Learning progress presentation
-
-## 🛠️ Technology Stack
-
-### Frontend
-
-* **React.js**
-* **JavaScript (ES6+)**
-* **HTML5**
-* **CSS3**
-* **Vite**
-
-### Libraries & Tools
-
-* **i18next** — internationalization
-* **Figma** — UI/UX design
-* **Git & GitHub** — version control
-
-## 🏗️ Application Structure
-
-Learnova follows a component-based React architecture, separating reusable UI components from application pages and supporting a scalable frontend structure.
-
-```text
-Learnova/
-│
-├── public/
-│
-├── src/
-│   ├── components/       # Reusable UI components
-│   ├── pages/            # Application pages
-│   ├── assets/            # Images and other assets
-│   ├── i18n/              # Internationalization
-│   └── ...
-│
-├── package.json
-├── vite.config.js
-└── README.md
-```
-
-> The project structure may evolve as new features are added.
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-Make sure you have **Node.js** and **npm** installed.
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/Moathhazeem/Learnova.git
-cd Learnova
-```
-
-### 2. Install dependencies
-
+### 1. Install Dependencies
 ```bash
 npm install
+cd server && npm install
 ```
 
-### 3. Start the development server
+### 2. Configure Environment Variables
+- Copy `.env.example` to `.env` (frontend).
+- Copy `server/.env.example` to `server/.env` (backend) and set `MONGO_URI` and `JWT_SECRET`.
 
+### 3. Seed MongoDB (Development, Idempotent)
 ```bash
+cd server
+npm run seed
+```
+
+### Development Demo Accounts (seeded)
+| Role | Email | Default Password (override via env) |
+|------|-------|-------------------------------------|
+| Student | `student@learnova.dev` | `SEED_STUDENT_PASSWORD` (`Student@123`) |
+| Instructor | `instructor@learnova.dev` | `SEED_INSTRUCTOR_PASSWORD` (`Instructor@123`) |
+
+### 4. Start Backend & Frontend
+```bash
+# Terminal 1 — Backend (http://localhost:5000)
+cd server && npm run dev
+
+# Terminal 2 — Frontend (http://localhost:5173)
 npm run dev
 ```
 
-The application will then be available through the local development server provided by Vite.
-
-## 🎨 Design & Development Process
-
-The project follows a simple design-to-development workflow:
-
-```text
-Figma Design
-     ↓
-UI Structure & Components
-     ↓
-React Implementation
-     ↓
-Responsive Design
-     ↓
-Internationalization & RTL
-     ↓
-Testing & Refinement
+## Production Build
+```bash
+npm run build
 ```
 
-This approach allowed the project to combine **UI/UX design knowledge with frontend development** rather than treating the design and implementation as separate tasks.
+## Main Workflow Testing Checklist
+1. Register or sign in as Student (`student@learnova.dev`) → verify `/` dashboard loads enrolled courses.
+2. Open `/explore`, filter by category/level/price/duration, click a course → `/courses/:courseId`.
+3. Add a review & nested reply, save to wishlist (`/saved-courses`), add to cart → `/checkout` with coupon `LEARN10`.
+4. Complete demo checkout → verify `Order` in `/settings/payment` and enrollment in `/my-learning`.
+5. Open `/learn/:courseId/:lessonId` → mark lesson complete, create/edit/delete a private note, post a Q&A question, submit an assignment file.
+6. Sign in as Instructor (`instructor@learnova.dev`) → verify `/teacher/dashboard`, `/teacher/courses`, `/teacher/students`, `/teacher/assignments` (grade submission + download file), and `/teacher/messages`.
+7. Verify a Student visiting `/teacher/dashboard` receives the **Access Denied** guard screen.
+8. Test `/forgot-password` → dev OTP logged in backend console → verify → reset password → verify old OTP cannot be reused.
+9. Test `/settings/profile`, `/settings/preferences` (Arabic RTL / Dark mode), `/settings/privacy` (JSON export), and `/settings/notifications`.
 
-## 💡 What This Project Demonstrates
-
-Through Learnova, I practiced and applied:
-
-* **React Development** — building interfaces using reusable components
-* **Frontend Architecture** — organizing pages and reusable UI elements
-* **Responsive Web Design** — adapting interfaces across screen sizes
-* **Internationalization** — supporting Arabic and English
-* **RTL Development** — building layouts for right-to-left languages
-* **UI/UX Implementation** — translating Figma designs into functional interfaces
-* **JavaScript Development** — implementing frontend application behavior
-* **Git & GitHub** — version control and project management
-
-## 🔮 Future Improvements
-
-* [ ] Connect the application to a backend API
-* [ ] Implement real user authentication
-* [ ] Add persistent course enrollment
-* [ ] Implement advanced learning progress tracking
-* [ ] Add course ratings and reviews
-* [ ] Add instructor functionality
-* [ ] Add course management
-* [ ] Add payment integration
-
-## 👨‍💻 Author
-
-**Moath Hazeem**
-
-MIS Student | Full-Stack Developer
-
-[GitHub](https://github.com/Moathhazeem)
-
----
-
-⭐ Learnova is part of my software development portfolio, focusing on the intersection of **Frontend Development, UI/UX, and EdTech**.
+## Security Notes
+- Never commit `.env` files or real credentials.
+- Checkout runs in **demo mode**; no card numbers or CVVs are accepted or stored.
+- In production, replace in-memory rate-limiting with Redis, move assignment uploads out of static `/uploads`, and configure `N8N_RESET_WEBHOOK_URL` or SMTP for OTP emails.

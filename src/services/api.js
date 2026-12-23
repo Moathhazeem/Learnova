@@ -337,4 +337,57 @@ export const markConversationRead = async (conversationId) => {
   return res.data;
 };
 
+/* ── Orders & Checkout API ────────────────────────────────── */
+export const validateCoupon = async (code, subtotal) => {
+  const res = await api.post("/orders/coupon/validate", { code, subtotal });
+  return res.data;
+};
+
+export const completeCheckout = async ({ paymentMethod, couponCode }) => {
+  const res = await api.post("/orders/checkout", { paymentMethod, couponCode });
+  return res.data;
+};
+
+export const getMyOrders = async () => {
+  const res = await api.get("/orders/my");
+  return res.data;
+};
+
+/* ── Notifications API ────────────────────────────────────── */
+export const getNotifications = async () => {
+  const res = await api.get("/notifications");
+  return res.data;
+};
+
+export const markNotificationRead = async (id, isRead = true) => {
+  const res = await api.patch(`/notifications/${id}/read`, { isRead });
+  return res.data;
+};
+
+export const markAllNotificationsRead = async () => {
+  const res = await api.patch("/notifications/read-all");
+  return res.data;
+};
+
+export const deleteNotification = async (id) => {
+  const res = await api.delete(`/notifications/${id}`);
+  return res.data;
+};
+
+/* ── Account Settings API ─────────────────────────────────── */
+export const changePassword = async (payload) => {
+  const res = await api.put("/auth/change-password", payload);
+  return res.data;
+};
+
+export const exportUserData = async () => {
+  const res = await api.get("/auth/export-data");
+  return res.data;
+};
+
+export const deleteUserAccount = async (confirmation) => {
+  const res = await api.delete("/auth/account", { data: { confirmation } });
+  return res.data;
+};
+
 export default api;

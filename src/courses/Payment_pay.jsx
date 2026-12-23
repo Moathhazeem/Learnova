@@ -1,447 +1,511 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback, createElement } from "react";
+import { useNavigate } from "react-router-dom";
 import {
-    ChevronRight,
-    Check,
-    CreditCard,
-    Wallet,
-    CheckCircle2,
-    Tag,
-    ShieldCheck,
-    Clock,
-    Lock,
-    Sparkles,
-    X
-} from 'lucide-react';
-import './Payment_pay.css';
+  Trash2,
+  Tag,
+  CreditCard,
+  Smartphone,
+  Wallet,
+  CheckCircle2,
+  Info,
+  ShoppingCart,
+  Receipt,
+} from "lucide-react";
+import {
+  getCart,
+  removeFromCart,
+  validateCoupon,
+  completeCheckout,
+  getMyOrders,
+} from "../services/api";
+import {
+  Breadcrumbs,
+  LoadingState,
+  ErrorMessage,
+  EmptyState,
+  Toast,
+  Button,
+  TextInput,
+  FormField,
+  resolveImageUrl,
+} from "../components";
+import "./Payment_pay.css";
 
-// الألوان الخاصة بمستويات الكورسات المختلفة
-const levelColors = {
-    Beginner: { bg: '#eef9f0', text: '#16a34a', dot: '#22c55e' },
-    Intermediate: { bg: '#fff7ed', text: '#c2410c', dot: '#f97316' },
-    Advanced: { bg: '#faf5ff', text: '#7c3aed', dot: '#a855f7' },
-};
+const TAX_RATE = 0.08;
 
-const thumbColors = ['#0089EA', '#6366f1', '#0ea5e9'];
+const PAYMENT_METHODS = [
+  { id: "card", label: "Credit / Debit Card", desc: "Simulated card checkout (no real charge)", icon: CreditCard },
+  { id: "paypal", label: "PayPal", desc: "Simulated PayPal checkout (demo mode)", icon: Wallet },
+  { id: "apple_pay", label: "Apple Pay", desc: "Simulated Apple Pay checkout (demo mode)", icon: Smartphone },
+];
 
-/**
- * مكون صفحة الدفع وإتمام الطلب للكورسات المختارة.
- */
 function Payment_pay() {
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
+  const navigate = useNavigate();
 
-    // الكورسات المتاحة للشراء
-    const coursesData = [
-        {
-            id: 1,
-            title: 'Adobe Photoshop social media',
-            level: 'Beginner',
-            duration: '7h',
-            price: 80,
-        },
-        {
-            id: 2,
-            title: 'Adobe Illustrator logo brand',
-            level: 'Intermediate',
-            duration: '15h',
-            price: 100,
-        },
-        {
-            id: 3,
-            title: 'Adobe After Effects motion graphics',
-            level: 'Advanced',
-            duration: '30h',
-            price: 100,
-        },
-    ];
+  const [cartItems, setCartItems] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
 
-    const [selectedCourses, setSelectedCourses] = useState([]);
-    const [paymentMethod, setPaymentMethod] = useState(null);
-    const [discountCode, setDiscountCode] = useState('');
-    const [discount, setDiscount] = useState(0);
-    const [isPurchaseCompleted, setIsPurchaseCompleted] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, discount, label }
+  const [couponBusy, setCouponBusy] = useState(false);
 
-    // تحديد حالة إتمام كل خطوة من خطوات الدفع الثلاث
-    const doneStep1 = selectedCourses.length > 0;
-    const doneStep2 = paymentMethod !== null && paymentMethod !== "";
-    const doneStep3 = isPurchaseCompleted;
-    const stepError = doneStep2 && !doneStep1;
+  const [paymentMethod, setPaymentMethod] = useState("card");
+  const [processing, setProcessing] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+  const [completedOrder, setCompletedOrder] = useState(null);
 
-    /**
-     * تحديد أو إلغاء تحديد الكورس بناءً على معرفه الفريد.
-     */
-    const toggleCourse = (id) =>
-        setSelectedCourses(prev =>
-            prev.includes(id) ? prev.filter(cId => cId !== id) : [...prev, id]
-        );
+  const showNotice = (type, text) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 4000);
+  };
 
-    const subtotal = coursesData.filter(c => selectedCourses.includes(c.id)).reduce((s, c) => s + c.price, 0);
-    const estimatedTax = subtotal > 0 ? 15 : 0;
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cartRes, orderRes] = await Promise.all([
+        getCart(),
+        getMyOrders().catch(() => ({ data: [] })),
+      ]);
+      setCartItems(Array.isArray(cartRes?.data) ? cartRes.data.filter((i) => i.course) : []);
+      setOrders(Array.isArray(orderRes?.data) ? orderRes.data : []);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load your cart.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    // تصفير قيمة الخصم تلقائياً إذا أصبحت السلة فارغة
-    useEffect(() => {
-        if (selectedCourses.length === 0) {
-            setDiscount(0);
-        }
-    }, [selectedCourses]);
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
-    /**
-     * تطبيق كود الخصم وحساب القيمة المخصومة في حال صحة الكود.
-     */
-    const handleApplyDiscount = () => {
-        const code_discount = "Moathhazeem";
+  const subtotal = useMemo(() => {
+    return Math.round(
+      cartItems.reduce((sum, item) => sum + (Number(item.course?.price) || 0), 0) * 100
+    ) / 100;
+  }, [cartItems]);
 
-        if (selectedCourses.length === 0) {
-            setDiscount(0);
-            return;
-        }
+  const discount = appliedCoupon ? Math.min(subtotal, appliedCoupon.discount) : 0;
+  const taxable = Math.max(0, subtotal - discount);
+  const tax = Math.round(taxable * TAX_RATE * 100) / 100;
+  const total = Math.round((taxable + tax) * 100) / 100;
 
-        if (discountCode === code_discount) {
-            setDiscount(subtotal * 0.1);
-        } else {
-            setDiscount(0);
-        }
-    };
+  const handleRemoveItem = async (courseId) => {
+    setRemovingId(courseId);
+    try {
+      const res = await removeFromCart(courseId);
+      setCartItems(Array.isArray(res?.data) ? res.data.filter((i) => i.course) : []);
+      showNotice("success", "Course removed from cart.");
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Could not remove course.");
+    } finally {
+      setRemovingId(null);
+    }
+  };
 
-    const discountPercentage = subtotal > 0 ? (discount / subtotal) * 100 : 0;
-    const total = subtotal + estimatedTax - discount;
+  const handleApplyCoupon = async (e) => {
+    e.preventDefault();
+    if (!couponInput.trim()) return;
+    setCouponBusy(true);
+    try {
+      const res = await validateCoupon(couponInput.trim(), subtotal);
+      if (res?.data) {
+        setAppliedCoupon(res.data);
+        showNotice("success", res.message || "Coupon applied!");
+      }
+    } catch (err) {
+      setAppliedCoupon(null);
+      showNotice("error", err.response?.data?.message || "Invalid coupon code.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
 
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    showNotice("info", "Coupon removed.");
+  };
+
+  const handleCompletePurchase = async () => {
+    if (!cartItems.length) return;
+    setProcessing(true);
+    try {
+      const res = await completeCheckout({
+        paymentMethod,
+        couponCode: appliedCoupon?.code || "",
+      });
+      if (res?.data?.order) {
+        setCompletedOrder(res.data.order);
+        setOrders((prev) => [res.data.order, ...prev]);
+        setCartItems([]);
+        setAppliedCoupon(null);
+        setCouponInput("");
+        showNotice("success", res.message || "Demo order completed!");
+      }
+    } catch (err) {
+      showNotice("error", err.response?.data?.message || "Checkout failed. Please retry.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  if (loading) {
     return (
-        <div className="payment-page-wrapper">
-            <div className="payment-bg-decor" aria-hidden="true">
-                <span className="payment-blob payment-blob-1" />
-                <span className="payment-blob payment-blob-2" />
-            </div>
-
-            <div className="payment-container">
-                <nav className="payment-breadcrumbs" aria-label="Breadcrumb">
-                    <a href="/">Home</a>
-                    <ChevronRight size={14} />
-                    <a href="/Explore">Courses</a>
-                    <ChevronRight size={14} />
-                    <a href="/Explore/Course">Course Details</a>
-                    <ChevronRight size={14} />
-                    <span className="current">Payment</span>
-                </nav>
-
-                <div className="payment-header_my_purchases">
-                    <span className="payment-eyebrow">
-                        <Sparkles size={13} />
-                        Secure checkout
-                    </span>
-                    <div className="payment-header-content" style={{ marginBottom: "20px !important" }}>
-                        <h1>Checkout &amp; Payment</h1>
-                        <p>Review your selected courses, choose a payment method, and finalize your order. No hidden fees.</p>
-                        <div className="payment-trust-row">
-                            <span><ShieldCheck size={14} /> SSL encrypted</span>
-                            <span><Lock size={14} /> PCI compliant</span>
-                            <span><CheckCircle2 size={14} /> 30-day refund</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="payment-content_my_purchases">
-                    <div className="payment-left">
-                        <section className="payment-section" id="step-courses">
-                            <div className="step-header">
-                                <span className="step-pill">Step 1</span>
-                                <div className="step-header-text">
-                                    <h2>Your Selected Courses</h2>
-                                    <p>Select what you want to learn today.</p>
-                                </div>
-                                <span className="step-count">{selectedCourses.length} selected</span>
-                            </div>
-
-                            <div className="courses-grid">
-                                {coursesData.map((course, idx) => {
-                                    const isSelected = selectedCourses.includes(course.id);
-                                    const lv = levelColors[course.level] || levelColors.Beginner;
-                                    return (
-                                        <div
-                                            key={course.id}
-                                            className={`course-card${isSelected ? ' selected' : ''}`}
-                                            onClick={() => {
-                                                toggleCourse(course.id);
-                                            }}
-                                            role="checkbox"
-                                            aria-checked={isSelected}
-                                            tabIndex={0}
-                                            onKeyDown={e => e.key === ' ' && toggleCourse(course.id)}
-                                        >
-                                            <div className="course-card-check">
-                                                {isSelected
-                                                    ? <div className="checkbox-checked"><Check size={12} strokeWidth={3} /></div>
-                                                    : <div className="checkbox-unchecked" />}
-                                            </div>
-                                            <div className="course-card-details">
-                                                <h3 className="course-card-title">{course.title}</h3>
-                                                <div className="course-card-meta">
-                                                    <span className="meta-badge" style={{ background: lv.bg, color: lv.text }}>
-                                                        <span className="meta-dot" style={{ background: lv.dot }} />
-                                                        {course.level}
-                                                    </span>
-                                                    <span className="meta-sep" />
-                                                    <Clock size={11} />
-                                                    <span>{course.duration}</span>
-                                                </div>
-                                                <div className="course-card-price">${course.price.toFixed(2)}</div>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-
-                            <div className="courses-subtotal">
-                                <span>Sub-total</span>
-                                <strong>${subtotal.toFixed(2)}</strong>
-                            </div>
-                        </section>
-
-                        <section className="payment-section" id="step-payment">
-                            <div className="step-header">
-                                <span className="step-pill">Step 2</span>
-                                <div className="step-header-text">
-                                    <h2>Payment Method</h2>
-                                    <p>Select how you&apos;d like to pay. All transactions are secured.</p>
-                                </div>
-                            </div>
-
-                            <div className="payment-methods-list">
-                                <label
-                                    id="method-card"
-                                    className={`method-item${paymentMethod === 'card' ? ' selected' : ''}`}
-                                >
-                                    <div className="method-icon">
-                                        <CreditCard size={22} />
-                                    </div>
-                                    <div className="method-details">
-                                        <div className="method-title-row">
-                                            <h3>Credit / Debit card</h3>
-                                            <span className="method-badge">Recommended</span>
-                                        </div>
-                                        <p>Visa, Mastercard, AmEx — fast and secure.</p>
-                                    </div>
-                                    <div className="method-radio">
-                                        <input
-                                            type="radio"
-                                            name="payment_method"
-                                            value="card"
-                                            checked={paymentMethod === 'card'}
-                                            onChange={() => { setPaymentMethod('card'); }}
-                                        />
-                                        <div className="radio-custom" />
-                                    </div>
-                                </label>
-
-                                <label
-                                    id="method-paypal"
-                                    className={`method-item${paymentMethod === 'paypal' ? ' selected' : ''}`}
-                                >
-                                    <div className="method-icon paypal-icon">
-                                        <span className="p-blue-dark">P</span>
-                                        <span className="p-blue-light">P</span>
-                                    </div>
-                                    <div className="method-details">
-                                        <h3>PayPal</h3>
-                                        <p>Pay with your PayPal balance or linked account.</p>
-                                    </div>
-                                    <div className="method-radio">
-                                        <input
-                                            type="radio"
-                                            name="payment_method"
-                                            value="paypal"
-                                            checked={paymentMethod === 'paypal'}
-                                            onChange={() => { setPaymentMethod('paypal'); }}
-                                        />
-                                        <div className="radio-custom" />
-                                    </div>
-                                </label>
-
-                                <label
-                                    id="method-applepay"
-                                    className={`method-item${paymentMethod === 'apple' ? ' selected' : ''}`}
-                                >
-                                    <div className="method-icon">
-                                        <Wallet size={22} />
-                                    </div>
-                                    <div className="method-details">
-                                        <h3>Apple Pay</h3>
-                                        <p>Quick checkout on Apple devices.</p>
-                                    </div>
-                                    <div className="method-radio">
-                                        <input
-                                            type="radio"
-                                            name="payment_method"
-                                            value="apple"
-                                            checked={paymentMethod === 'apple'}
-                                            onChange={() => { setPaymentMethod('apple'); }}
-                                        />
-                                        <div className="radio-custom" />
-                                    </div>
-                                </label>
-                            </div>
-
-                            <div className="security-note">
-                                <ShieldCheck size={14} />
-                                <span>All transactions are SSL-encrypted and PCI-DSS compliant.</span>
-                            </div>
-                        </section>
-                    </div>
-
-                    <div className="payment-right">
-                        <div className="order-summary-card">
-                            <div className="summary-accent" aria-hidden="true" />
-
-                            <div className="checkout-progress">
-                                <div className={`progress-step ${doneStep1 ? 'done' : stepError ? 'error' : ''}`}>
-                                    <span className="progress-dot">
-                                        {doneStep1 ? (<Check size={10} strokeWidth={3} />) : (stepError ? (<X size={10} strokeWidth={3} />) : 1)}
-                                    </span>
-                                    <span>Courses</span>
-                                </div>
-                                <div className={`progress-line ${doneStep1 ? 'done' : stepError ? 'error' : ''}`} />
-                                <div className={`progress-step ${doneStep2 ? 'done' : ''}`}>
-                                    <span className="progress-dot">
-                                        {doneStep2 ? <Check size={10} strokeWidth={3} /> : 2}
-                                    </span>
-                                    <span>Payment</span>
-                                </div>
-                                <div className={`progress-line ${doneStep3 ? 'done' : ''}`} />
-                                <div className={`progress-step ${doneStep3 ? 'done' : ''}`}>
-                                    <span className="progress-dot">
-                                        {doneStep3 ? <Check size={10} strokeWidth={3} /> : 3}
-                                    </span>
-                                    <span>Done</span>
-                                </div>
-                            </div>
-
-                            <div className="summary-header">
-                                <h2>Order Summary</h2>
-                                <p className="summary-subtitle">Transparent pricing, always.</p>
-                            </div>
-
-                            <div className="summary-rows">
-                                <div className="summary-row">
-                                    <span>Subtotal ({selectedCourses.length} {selectedCourses.length === 1 ? 'course' : 'courses'})</span>
-                                    <span>${subtotal.toFixed(2)}</span>
-                                </div>
-                                <div className="summary-row">
-                                    <span>Estimated tax</span>
-                                    <span>${estimatedTax.toFixed(2)}</span>
-                                </div>
-                                <div className="summary-row">
-                                    <span>Discount ({discountPercentage > 0 ? `${discountPercentage.toFixed(0)}%` : 0})</span>
-                                    <span>${discount.toFixed(2)}</span>
-                                </div>
-                                <div className="summary-divider" />
-                                <div className="summary-row total-row">
-                                    <span>Total due</span>
-                                    <span className="total-amount">${total.toFixed(2)}</span>
-                                </div>
-                            </div>
-
-                            <div className="discount-section">
-                                <label htmlFor="coupon-input">Discount code</label>
-                                <div className="discount-input-group">
-                                    <div className="input-wrapper">
-                                        <Tag size={15} className="tag-icon" aria-hidden="true" />
-                                        <input
-                                            id="coupon-input"
-                                            type="text"
-                                            placeholder="Enter coupon code"
-                                            value={discountCode}
-                                            onChange={(e) => setDiscountCode(e.target.value)}
-                                            autoComplete="off"
-                                        />
-                                    </div>
-                                    <button className="apply-btn" type="button" onClick={handleApplyDiscount}>Apply</button>
-                                </div>
-                            </div>
-
-                            <div className="guarantee-alert">
-                                <div className="guarantee-icon">
-                                    <CheckCircle2 size={20} strokeWidth={2.5} />
-                                </div>
-                                <div className="guarantee-content">
-                                    <h4>30-day return policy</h4>
-                                    <p>Not satisfied? Request a full refund within 30 days — no questions asked.</p>
-                                </div>
-                            </div>
-
-                            <button className="complete-purchase-btn" type="button" disabled={selectedCourses.length === 0 || !paymentMethod} onClick={() => setIsModalOpen(true)}>
-                                <Lock size={16} />
-                                Complete Purchase
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {isModalOpen && selectedCourses.length >= 1 && (
-                <div className="modal-overlay" onClick={() => setIsModalOpen(false)}>
-                    <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-                        <div className="modal-header">
-                            <h3>🛒 Complete Your Purchase</h3>
-                            <button className="close-modal-btn" onClick={() => setIsModalOpen(false)}>×</button>
-                        </div>
-
-                        <div className="modal-body">
-                            <div className="purchase-info-card">
-                                <p className="purchase-message-title">Selected Courses</p>
-                                <p className="purchase-count">{selectedCourses.length} course(s) ready for checkout</p>
-                            </div>
-                            <div className="purchase-courses-list">
-                                {selectedCourses.map((courseId) => {
-                                    const course = coursesData.find(c => c.id === courseId);
-                                    if (!course) return null;
-                                    return (
-                                        <div key={course.id} className="purchase-course-item">
-                                            <p className="purchase-course-name">{course.title}</p>
-                                            <p className="purchase-course-price">${course.price.toFixed(2)}</p>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-
-                            <div className="price-section">
-                                <span>Total Amount:</span>
-                                <strong className="total-price">${total.toFixed(2)}</strong>
-                            </div>
-                        </div>
-
-                        <div className="modal-footer">
-                            <button className="cancel-btn" onClick={() => setIsModalOpen(false)}>Cancel</button>
-                            <button className="confirm-purchase-btn" disabled={!paymentMethod} onClick={() => {
-                                setIsModalOpen(false);
-                                setIsSuccessModalOpen(true);
-                                setIsPurchaseCompleted(true);
-                            }}>
-                                Payment confirmation
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* نافذة نجاح عملية الشراء */}
-            {isSuccessModalOpen && (
-                <div className="modal-overlay" onClick={() => setIsSuccessModalOpen(false)}>
-                    <div className="modal-content success-modal" onClick={(e) => e.stopPropagation()}>
-                        <button className="close-modal-btn" onClick={() => setIsSuccessModalOpen(false)}>×</button>
-                        <div className="success-icon">🎉</div>
-                        <h2>Purchase Successful!</h2>
-                        <p>Thank you for your purchase. Your courses are now ready in your dashboard.</p>
-
-                        <div className="modal-footer" style={{ justifyContent: 'center' }}>
-                            <button className="confirm-purchase-btn" onClick={() => setIsSuccessModalOpen(false)}>
-                                Go to Dashboard
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+      <div style={{ maxWidth: "1200px", margin: "40px auto", padding: "0 20px" }}>
+        <LoadingState message="Loading checkout..." />
+      </div>
     );
+  }
+
+  return (
+    <div style={{ maxWidth: "1200px", margin: "28px auto", padding: "0 20px 64px" }}>
+      <Toast notice={notice} onClose={() => setNotice(null)} />
+      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Checkout" }]} />
+
+      <div style={{ marginBottom: "20px" }}>
+        <h1 style={{ fontSize: "clamp(1.7rem, 3vw, 2.2rem)", marginBottom: "6px" }}>
+          Checkout
+        </h1>
+        <p style={{ margin: 0 }}>
+          Review your selected courses, apply a coupon, and complete your demonstration order.
+        </p>
+      </div>
+
+      {/* Demo Payment Banner */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          padding: "12px 16px",
+          borderRadius: "var(--radius-md)",
+          background: "var(--brand-light)",
+          border: "1px solid var(--brand)",
+          color: "var(--text-primary)",
+          fontSize: "0.9rem",
+          marginBottom: "24px",
+        }}
+      >
+        <Info size={18} color="var(--brand)" style={{ flexShrink: 0 }} />
+        <span>
+          <strong>Demonstration Mode:</strong> No real financial transaction is performed and no card numbers or CVV values are collected or stored in MongoDB. Completing checkout creates a real demo <code>Order</code> and enrolls you in the selected courses.
+        </span>
+      </div>
+
+      {error && (
+        <div style={{ marginBottom: "20px" }}>
+          <ErrorMessage message={error} onRetry={loadData} />
+        </div>
+      )}
+
+      {/* Order Confirmation */}
+      {completedOrder && (
+        <div
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid #16a34a",
+            borderRadius: "var(--radius-lg)",
+            padding: "24px",
+            marginBottom: "28px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#15803d", marginBottom: "8px" }}>
+            <CheckCircle2 size={24} />
+            <h2 style={{ margin: 0, fontSize: "1.25rem", color: "#15803d" }}>
+              Demo Order Completed!
+            </h2>
+          </div>
+          <p style={{ marginBottom: "14px", fontSize: "0.94rem" }}>
+            Reference: <strong>{completedOrder.transactionRef}</strong> • Total:{" "}
+            <strong>${completedOrder.total}</strong> • You have been enrolled in{" "}
+            <strong>{completedOrder.items?.length || 0}</strong> course(s).
+          </p>
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            <Button onClick={() => navigate("/my-learning")}>Go to My Learning</Button>
+            <Button variant="secondary" onClick={() => navigate("/explore")}>
+              Continue Exploring
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Checkout Grid */}
+      {cartItems.length === 0 ? (
+        <EmptyState
+          icon={<ShoppingCart size={24} />}
+          title="Your cart is empty"
+          message="Browse courses and click Add to Cart or Buy Now to start checkout."
+          actionLabel="Explore Courses"
+          onAction={() => navigate("/explore")}
+        />
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1.55fr) minmax(300px, 1fr)",
+            gap: "24px",
+            alignItems: "start",
+          }}
+        >
+          {/* Left: Selected Courses & Payment Method */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <section
+              style={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-lg)",
+                padding: "20px",
+              }}
+            >
+              <h2 style={{ fontSize: "1.15rem", marginBottom: "14px" }}>
+                Selected Courses ({cartItems.length})
+              </h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                {cartItems.map(({ course }) => (
+                  <div
+                    key={course._id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "14px",
+                      paddingBottom: "12px",
+                      borderBottom: "1px solid var(--border)",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <img
+                      src={resolveImageUrl(course.image)}
+                      alt={course.title}
+                      style={{
+                        width: "96px",
+                        height: "62px",
+                        objectFit: "cover",
+                        borderRadius: "var(--radius-sm)",
+                        cursor: "pointer",
+                      }}
+                      onClick={() => navigate(`/courses/${course._id}`)}
+                    />
+                    <div style={{ flex: 1, minWidth: "180px" }}>
+                      <div style={{ fontWeight: 600 }}>{course.title}</div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                        {course.instructor?.name || "Learnova Expert"} • {course.level || "Beginner"}
+                      </div>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: "1rem" }}>
+                      {Number(course.price) === 0 ? "Free" : `$${course.price}`}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={removingId === course._id}
+                      onClick={() => handleRemoveItem(course._id)}
+                      aria-label={`Remove ${course.title}`}
+                    >
+                      <Trash2 size={15} color="#dc2626" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Payment Method Selection */}
+            <section
+              style={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-lg)",
+                padding: "20px",
+              }}
+            >
+              <h2 style={{ fontSize: "1.15rem", marginBottom: "14px" }}>
+                Payment Method (Demo)
+              </h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {PAYMENT_METHODS.map(({ id, label, desc, icon }) => {
+                  const active = paymentMethod === id;
+                  return (
+                    <label
+                      key={id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "12px",
+                        padding: "14px 16px",
+                        borderRadius: "var(--radius-md)",
+                        border: `1px solid ${active ? "var(--brand)" : "var(--border)"}`,
+                        background: active ? "var(--brand-light)" : "var(--bg-secondary)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value={id}
+                        checked={active}
+                        onChange={() => setPaymentMethod(id)}
+                      />
+                      {createElement(icon, { size: 20, color: "var(--brand)" })}
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: "0.94rem" }}>{label}</div>
+                        <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>{desc}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          {/* Right: Order Summary & Coupon */}
+          <aside
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-lg)",
+              padding: "22px",
+              position: "sticky",
+              top: "88px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "16px",
+            }}
+          >
+            <h2 style={{ fontSize: "1.15rem", margin: 0 }}>Order Summary</h2>
+
+            {/* Coupon Form */}
+            {appliedCoupon ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius-md)",
+                  background: "#dcfce7",
+                  color: "#15803d",
+                  fontSize: "0.86rem",
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <Tag size={15} />
+                  {appliedCoupon.code} ({appliedCoupon.label})
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "#b91c1c",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyCoupon} style={{ display: "flex", gap: "8px", alignItems: "flex-end" }}>
+                <FormField label="Coupon Code" hint="Demo codes: LEARN10, LEARNOVA20, WELCOME5">
+                  <TextInput
+                    placeholder="Enter coupon..."
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                  />
+                </FormField>
+                <Button type="submit" variant="secondary" loading={couponBusy} style={{ marginBottom: "22px" }}>
+                  Apply
+                </Button>
+              </form>
+            )}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.94rem", borderTop: "1px solid var(--border)", paddingTop: "14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Subtotal</span>
+                <strong>${subtotal.toFixed(2)}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Discount</span>
+                <strong style={{ color: discount > 0 ? "#16a34a" : undefined }}>
+                  -${discount.toFixed(2)}
+                </strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Estimated Tax (8%)</span>
+                <strong>${tax.toFixed(2)}</strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "1.15rem",
+                  fontWeight: 800,
+                  borderTop: "1px solid var(--border)",
+                  paddingTop: "10px",
+                  marginTop: "4px",
+                }}
+              >
+                <span>Total</span>
+                <span>${total.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <Button size="lg" loading={processing} onClick={handleCompletePurchase}>
+              Complete Demo Purchase
+            </Button>
+          </aside>
+        </div>
+      )}
+
+      {/* Purchase History */}
+      {orders.length > 0 && (
+        <section style={{ marginTop: "36px" }}>
+          <h2 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.2rem", marginBottom: "14px" }}>
+            <Receipt size={20} color="var(--brand)" />
+            <span>Purchase History</span>
+          </h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {orders.map((order) => (
+              <div
+                key={order._id}
+                style={{
+                  background: "var(--bg-card)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-md)",
+                  padding: "14px 18px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: "0.94rem" }}>{order.transactionRef || order._id}</strong>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                    {new Date(order.createdAt).toLocaleString()} • {order.items?.length || 0} course(s) •{" "}
+                    <span style={{ textTransform: "capitalize" }}>{order.paymentMethod}</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <span style={{ fontSize: "0.78rem", fontWeight: 600, padding: "3px 10px", borderRadius: "9999px", background: "#dcfce7", color: "#15803d" }}>
+                    {order.status} (demo)
+                  </span>
+                  <strong>${Number(order.total || 0).toFixed(2)}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
 }
 
 export default Payment_pay;
