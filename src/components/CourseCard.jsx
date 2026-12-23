@@ -6,7 +6,9 @@ export const resolveImageUrl = (path, fallback = PLACEHOLDER) => {
   if (!path) return fallback;
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
   if (path.startsWith("/uploads/")) {
-    const apiBase = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+    const apiBase =
+      import.meta.env.VITE_API_URL ||
+      (import.meta.env.DEV ? "http://localhost:5000/api" : "/api");
     const origin = apiBase.replace(/\/api\/?$/, "");
     return `${origin}${path}`;
   }
